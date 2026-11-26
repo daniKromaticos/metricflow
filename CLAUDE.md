@@ -31,6 +31,9 @@ db/                   schema Drizzle + migraciones versionadas
 npm run lint && npm run typecheck && npm test && npm run build
 ```
 
+## Ramas
+`feat/*`, `fix/*`, `chore/*`, `refactor/*` salen de `dev` → PR a `dev` (integración) → PR `dev` → `main` (producción). Nunca commit directo a `main` ni a `dev`.
+
 ## Trabajo con agentes
 - Entrada: skill `metricflow`. Features que cruzan dominios: skill `orquestar`. Cierre: `metricflow-finish`.
 - Memoria compartida: `gestion/` (TABLERO, DECISIONES, BITACORA) y `conocimiento/tech-rules/`.

@@ -33,3 +33,13 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 
 ## 2026-11-26 · Nombre
 **Decisión:** el proyecto se llama **MetricFlow**. La carpeta local sigue siendo `campy`.
+
+## 2026-11-26 · Validación del entorno al arrancar, no en build
+**Decisión:** `lib/env.ts` valida con Zod y se invoca en `instrumentation.ts` (`register()`), que corre al arrancar el servidor. `next build` no necesita variables.
+**Por qué:** falla rápido en runtime sin exigir secretos en el CI. Las reglas cruzadas (GCP todo o nada, https en producción) van fuera del schema para reportar todos los errores en un solo paso.
+**Descartado:** validar al importar el módulo, porque rompería el build del CI sin secretos.
+
+## 2026-11-26 · Sin service role key de Supabase
+**Decisión:** el servidor accede a Postgres y Vault con `DATABASE_URL` (Drizzle). El navegador solo usa la publishable key.
+**Por qué:** un secreto menos que gestionar y filtrar.
+**Descartado:** `SUPABASE_SERVICE_ROLE_KEY`, que por ahora no se necesita.
