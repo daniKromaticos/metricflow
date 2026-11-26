@@ -72,7 +72,7 @@ describe("seguridad", () => {
        WHERE n.nspname = 'public' AND c.relkind = 'r'`,
     );
     expect(rows.map((r) => r.relname).sort()).toEqual(
-      ["client_rule_settings", "clients", "data_sources", "reports"].sort(),
+      ["client_rule_settings", "clients", "data_sources", "ga4_daily", "reports"].sort(),
     );
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
   });
