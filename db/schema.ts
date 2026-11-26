@@ -170,6 +170,8 @@ export const ga4Daily = pgTable(
     keyEvents: doublePrecision("key_events").notNull(),
     transactions: integer("transactions").notNull(),
     revenue: numeric("revenue", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    // Tiempo de interacción total en segundos (userEngagementDuration). Sumable.
+    engagementSeconds: doublePrecision("engagement_seconds").notNull().default(0),
     // Moneda de la propiedad al sincronizar (ISO 4217).
     currency: text("currency").notNull(),
     syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
@@ -178,7 +180,7 @@ export const ga4Daily = pgTable(
     primaryKey({ columns: [t.clientId, t.date, t.channel, t.campaign] }),
     check(
       "ga4_daily_no_negativos",
-      sql`${t.sessions} >= 0 AND ${t.activeUsers} >= 0 AND ${t.newUsers} >= 0 AND ${t.engagedSessions} >= 0 AND ${t.keyEvents} >= 0 AND ${t.transactions} >= 0 AND ${t.revenue} >= 0`,
+      sql`${t.sessions} >= 0 AND ${t.activeUsers} >= 0 AND ${t.newUsers} >= 0 AND ${t.engagedSessions} >= 0 AND ${t.keyEvents} >= 0 AND ${t.transactions} >= 0 AND ${t.revenue} >= 0 AND ${t.engagementSeconds} >= 0`,
     ),
     check("ga4_daily_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
   ],
