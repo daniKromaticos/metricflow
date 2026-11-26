@@ -9,7 +9,7 @@ Fase 1: base del proyecto (scaffold, env, auth, DB, CI).
 |---|---|---|---|---|---|---|
 | T-00 | 0 | Equipo de agentes: `.claude/`, `gestion/`, `conocimiento/`, `CLAUDE.md` | orquestador | HECHA | | |
 | T-01 | 1 | Scaffold Next.js 16 + TS estricto + Tailwind + shadcn + ESLint + Vitest + scripts del gate | orquestador | HECHA | T-00 | Rama chore/scaffold. Next 16.4.6, Tailwind 4, shadcn (base-nova), Vitest 4, Prettier. Gate verde. |
-| T-02 | 1 | `lib/env.ts` con validación Zod + `.env.example` | orquestador | PENDIENTE | T-01 | |
+| T-02 | 1 | `lib/env.ts` con validación Zod + `.env.example` | orquestador | HECHA | T-01 | Rama chore/env. lib/env.ts (server-only) + lib/env-public.ts + instrumentation.ts + .env.example. Gate verde. |
 | T-03 | 1 | Drizzle + schema inicial (`clients`, `data_sources`, `reports`, `client_rule_settings`) + migración con RLS | orquestador | PENDIENTE | T-02 | Requiere proyecto Supabase |
 | T-04 | 1 | Supabase Auth (Google) + `proxy.ts` + `lib/dal.ts` (`requireUser` + allowlist) + `/login` | ui-dev | PENDIENTE | T-02 | Requiere proveedor Google en Supabase |
 | T-05 | 1 | CI de GitHub Actions (lint, typecheck, test, build) | orquestador | PENDIENTE | T-01 | |
