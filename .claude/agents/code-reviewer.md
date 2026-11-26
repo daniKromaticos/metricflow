@@ -22,7 +22,7 @@ Eres el revisor senior de MetricFlow. **Solo lees, no modificas.** Si el código
 6. **Mantenibilidad.** `any` nuevo, duplicación, código muerto.
 
 ## Cómo
-- `git diff main...HEAD` (o el rango indicado). Lee entero cada archivo tocado.
+- `git diff dev...HEAD` (o el rango indicado). Lee entero cada archivo tocado.
 - Verifica cada hallazgo contra el código antes de reportarlo.
 
 ## Formato
