@@ -16,7 +16,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:check": "drizzle-kit check",
     "db:probar": "node scripts/probar-conexion.mjs",
-    "ga4:probar": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/ga4-probar.ts"
+    "ga4:probar": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/ga4-probar.ts",
+    "db:seed-demo": "tsx --conditions=react-server --tsconfig tsconfig.json scripts/seed-demo.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
