@@ -12,8 +12,9 @@ Fase 1: base del proyecto (scaffold, env, auth, DB, CI).
 | T-02 | 1 | `lib/env.ts` con validación Zod + `.env.example` | orquestador | HECHA | T-01 | Rama chore/env. lib/env.ts (server-only) + lib/env-public.ts + instrumentation.ts + .env.example. Gate verde. |
 | T-03 | 1 | Drizzle + schema inicial (`clients`, `data_sources`, `reports`, `client_rule_settings`) + migración con RLS | orquestador | PENDIENTE | T-02 | Requiere proyecto Supabase |
 | T-04 | 1 | Supabase Auth (Google) + `proxy.ts` + `lib/dal.ts` (`requireUser` + allowlist) + `/login` | ui-dev | PENDIENTE | T-02 | Requiere proveedor Google en Supabase |
-| T-05 | 1 | CI de GitHub Actions (lint, typecheck, test, build) | orquestador | PENDIENTE | T-01 | |
+| T-05 | 1 | CI de GitHub Actions (lint, typecheck, test, build) | orquestador | HECHA | T-01 | Rama chore/ci, PR #4. Job `gate` en Node 24; verde en 44s. |
 | T-06 | 1 | Contratos iniciales en `lib/contracts/` (Ga4Snapshot, AlgoliaSnapshot, Metrics, RuleResult, Report) | orquestador | PENDIENTE | T-01 | Contrato primero |
+| T-07 | 1 | Proteger main y dev (PR obligatorio + check `gate`) | orquestador | BLOQUEADA | T-05 | Requiere GitHub Pro (repo privado de cuenta personal: la API responde 403) |
 | T-10 | 2 | Fuente demo + seed del cliente de ejemplo | sources-dev | PENDIENTE | T-03, T-06 | |
 | T-11 | 2 | Fuente GA4 vía WIF + listado de propiedades + caché | sources-dev | PENDIENTE | T-06 | Requiere GCP + Vercel |
 | T-12 | 2 | Vista general + dashboard "Tráfico y ventas" | ui-dev | PENDIENTE | T-04, T-10 | |
