@@ -46,7 +46,7 @@ Si toca más de un dominio, usa la skill `orquestar`.
 5. **Verificar**: `gate-runner` → `code-reviewer` → prueba manual.
 
 ## Guardrails (no negociables)
-1. **Rama**: nunca trabajar en `main`. Usar `feat/<slug>`, `fix/<slug>`, `refactor/<slug>` o `chore/<slug>`.
+1. **Rama**: nunca trabajar en `main` ni en `dev`. Crear desde `dev`: `feat/<slug>`, `fix/<slug>`, `refactor/<slug>` o `chore/<slug>`.
 2. **Modelos**: delega en Sonnet o Haiku según el agente. Solo relanza con `model: "opus"` si la tarea falló el gate 2 veces o está bloqueada por diseño, y regístralo en `DECISIONES.md`.
 3. **Cierre** con `metricflow-finish`, solo si el usuario lo pide.
 
