@@ -82,3 +82,22 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Decisión:** `/nueva-contrasena` y `cambiarContrasena` exigen que la sesión venga de un enlace de correo (invitación o recuperación) de hace ≤10 min, según el claim `amr` del JWT con LISTA BLANCA de métodos (otp, recovery, invite, magiclink). Tras cambiarla se cierran las demás sesiones. El enlace del correo lleva a `/confirmar`, que canjea el token por POST (botón "Continuar"), no por GET.
 **Por qué:** una cookie robada no basta para quedarse con la cuenta; los escáneres de correo (Safe Links) no gastan el token de un solo uso; y el canje por Server Action cierra el login-CSRF.
 **Descartado:** lista negra de métodos ("todo menos password"), porque GoTrue añade `token_refresh` con la hora actual en cada refresco; y canje por GET.
+
+## 2026-11-26 · Datos de GA4 en filas diarias
+**Decisión:** la tabla `ga4_daily` guarda una fila por cliente × día × canal × campaña con las métricas de GA4. La sincronización reemplaza en una transacción el rango consultado: 90 días la primera vez y después desde 3 días antes de la última sincronización, porque GA4 reprocesa datos recientes.
+**Por qué:** cualquier periodo (semana contra semana anterior, mes, etc.) se calcula agregando filas, sin volver a llamar a GA4. Las reglas trabajan sobre datos propios y reproducibles.
+**Descartado:** snapshot JSON por periodo, porque exige una consulta a GA4 por cada periodo nuevo y no se puede re-agregar. Limitación aceptada: `activeUsers` no es sumable entre días; para un periodo se usa la consulta de totales.
+
+## 2026-11-26 · Credenciales de GA4 sin claves JSON, también en local
+**Decisión:** en Vercel se usa Workload Identity Federation con el token OIDC. En local, ADC de gcloud con impersonación de la service account (`gcloud auth application-default login --impersonate-service-account=…`). Es el mismo código y ninguna clave queda guardada.
+**Por qué:** mantiene la decisión "GA4 sin claves JSON" sin bloquear el desarrollo local hasta el deploy.
+**Descartado:** clave JSON local "solo para desarrollo" (acaba filtrándose) y probar solo en Vercel (cada prueba exigiría un deploy).
+
+## 2026-11-26 · Node ≥22
+**Decisión:** `engines.node` pasa a `>=22`. CI y Vercel usan Node 24.
+**Por qué:** las librerías de Google (`@google-analytics/data`, `@google-analytics/admin`, `google-auth-library`) lo exigen.
+
+## 2026-11-26 · Sincronización de GA4: red fuera de la transacción
+**Decisión:** `sincronizarGa4` consulta GA4 sin transacción abierta y después escribe en una transacción corta: `pg_advisory_xact_lock` por cliente, relectura de la fuente con `FOR UPDATE` (aborta si cambió la propiedad), DELETE del rango, INSERT por lotes y `lastSyncedAt = greatest(...)`. Si otra sincronización más reciente ya escribió, esta se omite.
+**Por qué:** una llamada de red dentro de la transacción ocupa una conexión del pooler de Supabase durante segundos y se arriesga a timeouts. El lock solo en la escritura serializa las sincronizaciones simultáneas sin choques de PK ni errores falsos.
+**Descartado:** lock + llamada a GA4 dentro de la misma transacción, y upsert sin borrar (dejaría filas que GA4 ya no devuelve en el rango).
