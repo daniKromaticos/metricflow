@@ -43,3 +43,12 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Decisión:** el servidor accede a Postgres y Vault con `DATABASE_URL` (Drizzle). El navegador solo usa la publishable key.
 **Por qué:** un secreto menos que gestionar y filtrar.
 **Descartado:** `SUPABASE_SERVICE_ROLE_KEY`, que por ahora no se necesita.
+
+## 2026-11-26 · Flujo de ramas feat/* → dev → main
+**Decisión:** las ramas de trabajo salen de `dev` y abren PR a `dev` (integración). `dev` → `main` (producción) solo en releases. `main` arranca en T-00, sin código de la app.
+**Por qué:** `main` siempre desplegable y `dev` como punto de integración con preview.
+**Descartado:** `main` vacía con commit raíz propio, porque obligaba a reescribir `chore/env`, que ya estaba publicada (force push).
+
+## 2026-11-26 · CI sin secretos, en Node 24
+**Decisión:** el job `gate` corre lint, typecheck, test y build sin variables de entorno, en Node 24.
+**Por qué:** el build no las necesita (la validación es al arrancar), así que ningún secreto llega a GitHub Actions. Node 24 es el target de producción.
