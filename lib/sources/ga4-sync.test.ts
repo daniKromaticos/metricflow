@@ -53,6 +53,7 @@ const fila = (fecha: string, canal = "Direct", sesiones = 10): Ga4FilaDiaria => 
   eventosClave: 1,
   transacciones: 0,
   ingresos: 0,
+  tiempoInteraccionSeg: 30,
 });
 
 /** Fuente falsa: devuelve las filas dadas que caen en el rango y registra las consultas. */
@@ -70,6 +71,7 @@ function fuenteFalsa(filas: Ga4FilaDiaria[] | Error) {
         desde: c.desde,
         hasta: c.hasta,
         filas: filas.filter((f) => f.fecha >= c.desde && f.fecha <= c.hasta),
+        paginas: [],
         usuariosActivosTotales: 1,
         obtenidoEn: new Date().toISOString(),
       };

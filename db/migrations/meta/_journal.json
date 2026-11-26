@@ -22,6 +22,13 @@
       "when": 1795715532244,
       "tag": "0002_ga4_diario",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795723021672,
+      "tag": "0003_ga4_interaccion",
+      "breakpoints": true
     }
   ]
 }

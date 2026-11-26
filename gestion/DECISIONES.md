@@ -101,3 +101,12 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Decisión:** `sincronizarGa4` consulta GA4 sin transacción abierta y después escribe en una transacción corta: `pg_advisory_xact_lock` por cliente, relectura de la fuente con `FOR UPDATE` (aborta si cambió la propiedad), DELETE del rango, INSERT por lotes y `lastSyncedAt = greatest(...)`. Si otra sincronización más reciente ya escribió, esta se omite.
 **Por qué:** una llamada de red dentro de la transacción ocupa una conexión del pooler de Supabase durante segundos y se arriesga a timeouts. El lock solo en la escritura serializa las sincronizaciones simultáneas sin choques de PK ni errores falsos.
 **Descartado:** lock + llamada a GA4 dentro de la misma transacción, y upsert sin borrar (dejaría filas que GA4 ya no devuelve en el rango).
+
+## 2026-11-26 · Tablero del cliente: la UI solo pinta una vista calculada
+**Decisión:** el tablero se describe con el contrato `TableroCliente` (`lib/contracts/tablero.ts`). `lib/rules/construirTablero()` lo calcula a partir de los snapshots de las fuentes (GSC, GA4, Trends y GEO): KPI con variación frente al periodo anterior (28 días que terminan ayer), series de 12 meses, CTR y posición ponderada, y rankings. La UI no calcula nada. La maqueta usa la fuente `demo`, sin flags globales.
+**Por qué:** los cálculos son determinísticos y testeables (regla 3). La UI queda lista para los datos reales sin cambios: solo cambia de qué fuente salen los snapshots.
+**Descartado:** calcular en los componentes, y datos dummy dentro de la UI.
+
+## 2026-11-26 · Contratos de Search Console, Trends y GEO
+**Decisión:** GSC guarda filas día × consulta × página × país × dispositivo más totales diarios, porque las filas omiten las búsquedas anonimizadas. Trends guarda valores relativos 0-100 por consulta. GEO usa un contrato genérico: una observación = consulta × motor × fecha × marca, con mención, cita como fuente, posición y URLs.
+**Por qué:** cubren los indicadores pedidos y no dependen del proveedor, que en Trends y GEO todavía no está elegido.

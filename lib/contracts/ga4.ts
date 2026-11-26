@@ -36,6 +36,11 @@ export const Ga4Metricas = z.object({
   transacciones: entero,
   /** Ingresos por compras en la moneda de la propiedad (purchaseRevenue). */
   ingresos: importe,
+  /**
+   * Tiempo de interacción total en segundos (userEngagementDuration). Sumable.
+   * Tiempo medio por sesión = tiempoInteraccionSeg / sesiones (lo calcula lib/rules).
+   */
+  tiempoInteraccionSeg: importe,
 });
 export type Ga4Metricas = z.infer<typeof Ga4Metricas>;
 
@@ -49,6 +54,21 @@ export const Ga4FilaDiaria = Ga4Metricas.extend({
 });
 export type Ga4FilaDiaria = z.infer<typeof Ga4FilaDiaria>;
 
+/** Página más visitada en el rango (informe aparte, por pagePath, top 100 por vistas). */
+export const Ga4Pagina = z.object({
+  /** Ruta sin dominio (pagePath), p. ej. "/productos/cafe". */
+  ruta: z.string().min(1).max(2000),
+  /** Título de la página (pageTitle); "(not set)" si GA4 no lo tiene. */
+  titulo: z.string().max(500),
+  /** Vistas de página (screenPageViews). */
+  vistas: entero,
+  /** Usuarios activos en la página en el rango (activeUsers; no sumable entre páginas). */
+  usuariosActivos: entero,
+  /** Tiempo de interacción total en la página, en segundos (userEngagementDuration). */
+  tiempoInteraccionSeg: importe,
+});
+export type Ga4Pagina = z.infer<typeof Ga4Pagina>;
+
 /** Resultado de consultar un rango de fechas a GA4. */
 export const Ga4Snapshot = z
   .object({
@@ -60,6 +80,8 @@ export const Ga4Snapshot = z
     desde: z.iso.date(),
     hasta: z.iso.date(),
     filas: z.array(Ga4FilaDiaria),
+    /** Páginas más visitadas del rango completo (máx. 100, ordenadas por vistas). */
+    paginas: z.array(Ga4Pagina).max(100),
     /**
      * Usuarios activos del rango completo, calculados por GA4 (no sumables desde las filas:
      * un usuario que vuelve varios días contaría varias veces).

@@ -6,20 +6,20 @@ export const metadata = { currencyCode: "EUR", timeZone: "Europe/Madrid" };
 
 export const filaOrganica = {
   dimensionValues: [v("20261120"), v("Organic Search"), v("(organic)")],
-  metricValues: [v("120"), v("98"), v("75"), v("80"), v("6"), v("3"), v("245.5")],
+  metricValues: [v("120"), v("98"), v("75"), v("80"), v("6"), v("3"), v("245.5"), v("9800.5")],
 };
 export const filaNotSet = {
   dimensionValues: [v("20261120"), v("Direct"), v("(not set)")],
-  metricValues: [v("40"), v("35"), v("20"), v("22"), v("1"), v("0"), v("0")],
+  metricValues: [v("40"), v("35"), v("20"), v("22"), v("1"), v("0"), v("0"), v("2100")],
 };
 /** GA4 a veces devuelve valores vacíos en las métricas. */
 export const filaVacia = {
   dimensionValues: [v("20261121"), v("Paid Search"), v("(other)")],
-  metricValues: [v(""), v("0"), v("0"), v("0"), v("0"), v("0"), v("0")],
+  metricValues: [v(""), v("0"), v("0"), v("0"), v("0"), v("0"), v("0"), v("")],
 };
 export const filaCampana = {
   dimensionValues: [v("20261121"), v("Paid Search"), v("rebajas_invierno")],
-  metricValues: [v("55"), v("50"), v("30"), v("31"), v("2"), v("1"), v("89.9")],
+  metricValues: [v("55"), v("50"), v("30"), v("31"), v("2"), v("1"), v("89.9"), v("3300")],
 };
 
 export const paginaUno = { rows: [filaOrganica, filaNotSet], rowCount: 4, metadata };
@@ -27,12 +27,27 @@ export const paginaDos = { rows: [filaVacia, filaCampana], rowCount: 4, metadata
 
 export const totales = { rows: [{ dimensionValues: [], metricValues: [v("150")] }], rowCount: 1 };
 
+/** Informe de páginas (pagePath + pageTitle). */
+export const paginas = {
+  rows: [
+    {
+      dimensionValues: [v("/"), v("Inicio | Tienda Ejemplo")],
+      metricValues: [v("900"), v("610"), v("30500.5")],
+    },
+    {
+      dimensionValues: [v("/productos/cafe"), v("")],
+      metricValues: [v("300"), v("220"), v("")],
+    },
+  ],
+  rowCount: 2,
+};
+
 /** Datos imposibles: sesiones negativas y fecha mal formada. */
 export const respuestaImposible = {
   rows: [
     {
       dimensionValues: [v("2026-11-20"), v("Direct"), v("(not set)")],
-      metricValues: [v("-5"), v("1"), v("1"), v("1"), v("0"), v("0"), v("0")],
+      metricValues: [v("-5"), v("1"), v("1"), v("1"), v("0"), v("0"), v("0"), v("0")],
     },
   ],
   rowCount: 1,

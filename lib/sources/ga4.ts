@@ -7,6 +7,7 @@ import {
   type FuenteGa4,
   Ga4Consulta,
   type Ga4FilaDiaria,
+  type Ga4Pagina,
   type Ga4Propiedad,
   Ga4Snapshot,
 } from "@/lib/contracts";
@@ -16,6 +17,8 @@ import { crearAuthClientGoogle } from "./google-credenciales";
 const FILAS_POR_PAGINA = 100_000;
 /** Tope de seguridad contra bucles de paginación. */
 const MAX_PAGINAS = 50;
+/** Páginas más vistas que se piden a GA4 (el contrato admite hasta 100). */
+const LIMITE_PAGINAS = 100;
 
 type ValorGoogle = { value?: string | null } | null | undefined;
 type FilaGoogle = { dimensionValues?: ValorGoogle[] | null; metricValues?: ValorGoogle[] | null };
@@ -122,6 +125,19 @@ function mapearFila(fila: FilaGoogle): Ga4FilaDiaria {
     eventosClave: num(m[4]),
     transacciones: num(m[5]),
     ingresos: num(m[6]),
+    tiempoInteraccionSeg: num(m[7]),
+  };
+}
+
+function mapearPagina(fila: FilaGoogle): Ga4Pagina {
+  const d = fila.dimensionValues ?? [];
+  const m = fila.metricValues ?? [];
+  return {
+    ruta: d[0]?.value || "(not set)",
+    titulo: d[1]?.value || "(not set)",
+    vistas: num(m[0]),
+    usuariosActivos: num(m[1]),
+    tiempoInteraccionSeg: num(m[2]),
   };
 }
 
@@ -147,6 +163,7 @@ export function agruparDuplicadas(filas: Ga4FilaDiaria[]): Ga4FilaDiaria[] {
     previa.eventosClave += f.eventosClave;
     previa.transacciones += f.transacciones;
     previa.ingresos += f.ingresos;
+    previa.tiempoInteraccionSeg += f.tiempoInteraccionSeg;
   }
   return [...mapa.values()];
 }
@@ -207,6 +224,7 @@ export function crearFuenteGa4(): FuenteGa4 {
               { name: "keyEvents" },
               { name: "transactions" },
               { name: "purchaseRevenue" },
+              { name: "userEngagementDuration" },
             ],
             limit: FILAS_POR_PAGINA,
             offset,
@@ -242,6 +260,22 @@ export function crearFuenteGa4(): FuenteGa4 {
         });
         const usuariosActivosTotales = num(totales.rows?.[0]?.metricValues?.[0]);
 
+        // Páginas más vistas del rango (informe aparte: otra dimensión, no se combina con el diario).
+        const [informePaginas] = await clienteDatos().runReport({
+          property,
+          dateRanges,
+          dimensions: [{ name: "pagePath" }, { name: "pageTitle" }],
+          metrics: [
+            { name: "screenPageViews" },
+            { name: "activeUsers" },
+            { name: "userEngagementDuration" },
+          ],
+          orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
+          limit: LIMITE_PAGINAS,
+          keepEmptyRows: false,
+        });
+        const paginas = (informePaginas.rows ?? []).map(mapearPagina);
+
         // Datos externos = datos: se validan en el borde antes de entregarlos.
         return Ga4Snapshot.parse({
           propiedadId: consulta.propiedadId,
@@ -250,6 +284,7 @@ export function crearFuenteGa4(): FuenteGa4 {
           desde: consulta.desde,
           hasta: consulta.hasta,
           filas: agruparDuplicadas(filas),
+          paginas,
           usuariosActivosTotales,
           obtenidoEn: new Date().toISOString(),
         });

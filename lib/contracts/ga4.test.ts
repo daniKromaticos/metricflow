@@ -12,6 +12,7 @@ const fila = {
   eventosClave: 6,
   transacciones: 3,
   ingresos: 249.9,
+  tiempoInteraccionSeg: 5400,
 };
 
 const snapshot = {
@@ -21,6 +22,9 @@ const snapshot = {
   desde: "2026-11-20",
   hasta: "2026-11-26",
   filas: [fila],
+  paginas: [
+    { ruta: "/", titulo: "Inicio", vistas: 300, usuariosActivos: 90, tiempoInteraccionSeg: 2000 },
+  ],
   usuariosActivosTotales: 95,
   obtenidoEn: "2026-11-26T10:00:00Z",
 };

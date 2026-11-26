@@ -1,0 +1,283 @@
+import { z } from "zod";
+import { GscDispositivo } from "./search-console";
+import { GeoMotor } from "./geo";
+
+/**
+ * Vista del tablero de un cliente: lo que lib/rules (construirTablero) CALCULA a partir de
+ * los snapshots de las fuentes y lo que la UI PINTA. La UI no calcula nada: ni variaciones,
+ * ni CTR, ni medias. Solo el orquestador modifica este contrato.
+ *
+ * Secciones (spec del cliente): 1 Resumen SEO & GEO · 2 Posicionamiento en Google (GSC) ·
+ * 3 Tráfico web (GA4) · 4 Tendencias (Google Trends) · 5 GEO (motores de IA).
+ */
+
+const noNegativo = z.number().nonnegative().finite();
+const fecha = z.iso.date();
+/** Mes en formato "YYYY-MM". */
+const mes = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+/** Cómo formatear un valor en la UI. */
+export const FormatoValor = z.enum([
+  "entero", // 12.345
+  "decimal", // 3,4
+  "porcentaje", // valor en 0..1 → 4,2 %
+  "moneda", // usa la moneda de la sección
+  "posicion", // 7,3 (posición media; menor es mejor)
+  "duracion", // segundos → 2 min 14 s
+]);
+export type FormatoValor = z.infer<typeof FormatoValor>;
+
+/**
+ * Indicador con comparación contra el periodo anterior.
+ * variacion = (valor - anterior) / anterior; null si no hay anterior o anterior = 0.
+ * mejorSiBaja: true para la posición media (bajar de 8 a 5 es una mejora).
+ */
+export const Kpi = z.object({
+  etiqueta: z.string().min(1),
+  valor: z.number().finite(),
+  anterior: z.number().finite().nullable(),
+  variacion: z.number().finite().nullable(),
+  formato: FormatoValor,
+  mejorSiBaja: z.boolean().default(false),
+});
+export type Kpi = z.infer<typeof Kpi>;
+
+export const PuntoMensual = z.object({ mes, valor: z.number().finite() });
+export type PuntoMensual = z.infer<typeof PuntoMensual>;
+
+/** Serie de evolución mensual (últimos 12 meses, el mes en curso incluido y marcado parcial). */
+export const SerieMensual = z.object({
+  clave: z.string().min(1),
+  etiqueta: z.string().min(1),
+  formato: FormatoValor,
+  puntos: z.array(PuntoMensual).max(36),
+});
+export type SerieMensual = z.infer<typeof SerieMensual>;
+
+/** Periodo actual y el anterior de igual duración inmediatamente previo. */
+export const PeriodoComparado = z
+  .object({
+    desde: fecha,
+    hasta: fecha,
+    anteriorDesde: fecha,
+    anteriorHasta: fecha,
+    /** Mes en curso: su punto en las series mensuales está incompleto. */
+    mesParcial: mes,
+  })
+  .refine((p) => p.anteriorDesde <= p.anteriorHasta && p.anteriorHasta < p.desde, {
+    message: "el periodo anterior debe terminar antes del actual",
+  })
+  .refine((p) => p.desde <= p.hasta, { message: "hasta debe ser ≥ desde" });
+export type PeriodoComparado = z.infer<typeof PeriodoComparado>;
+
+/** Última actualización de cada fuente (null = nunca sincronizada o sin conectar). */
+export const ActualizacionFuentes = z.object({
+  gsc: z.iso.datetime().nullable(),
+  ga4: z.iso.datetime().nullable(),
+  trends: z.iso.datetime().nullable(),
+  geo: z.iso.datetime().nullable(),
+});
+
+// ---------- 1. Resumen SEO & GEO ----------
+
+export const SeccionResumen = z.object({
+  kpis: z.object({
+    clicsOrganicos: Kpi,
+    impresiones: Kpi,
+    posicionMedia: Kpi,
+    ctr: Kpi,
+    usuariosOrganicos: Kpi,
+    sesionesOrganicas: Kpi,
+    /** % de respuestas monitoreadas de IA que mencionan al cliente (0..1). */
+    visibilidadIa: Kpi,
+  }),
+  /** Series: clics, impresiones, sesiones orgánicas y visibilidad en IA por mes. */
+  evolucion: z.array(SerieMensual),
+});
+
+// ---------- 2. Posicionamiento en Google (Search Console) ----------
+
+export const UrlDePalabra = z.object({
+  url: z.url(),
+  clics: noNegativo,
+  impresiones: noNegativo,
+  posicion: z.number().min(1).finite(),
+});
+
+export const PalabraClave = z.object({
+  consulta: z.string().min(1),
+  clics: noNegativo,
+  impresiones: noNegativo,
+  ctr: z.number().min(0).max(1),
+  posicion: z.number().min(1).finite(),
+  /** Variación de posición frente al periodo anterior (negativa = mejoró). */
+  variacionPosicion: z.number().finite().nullable(),
+  /** URL que más clics obtuvo con esta consulta (la "URL asociada"). */
+  urlPrincipal: z.url().nullable(),
+  /** Detalle al seleccionar la palabra: evolución mensual y todas sus URLs. */
+  serie: z.array(SerieMensual).max(4),
+  urls: z.array(UrlDePalabra).max(20),
+});
+export type PalabraClave = z.infer<typeof PalabraClave>;
+
+export const PaginaPosicionada = z.object({
+  url: z.url(),
+  clics: noNegativo,
+  impresiones: noNegativo,
+  ctr: z.number().min(0).max(1),
+  posicion: z.number().min(1).finite(),
+});
+
+export const SeccionSeo = z.object({
+  kpis: z.object({ clics: Kpi, impresiones: Kpi, ctr: Kpi, posicionMedia: Kpi }),
+  evolucion: z.array(SerieMensual),
+  /** Top 50 por clics. */
+  palabrasClave: z.array(PalabraClave).max(50),
+  /** Top 20 por clics. */
+  paginas: z.array(PaginaPosicionada).max(20),
+  /** País ISO alfa-3 en minúsculas (UI lo traduce a nombre); top 10 por clics. */
+  paises: z
+    .array(z.object({ pais: z.string(), clics: noNegativo, impresiones: noNegativo }))
+    .max(10),
+  dispositivos: z.array(
+    z.object({
+      dispositivo: GscDispositivo,
+      clics: noNegativo,
+      impresiones: noNegativo,
+      /** Proporción de clics (0..1). */
+      proporcion: z.number().min(0).max(1),
+    }),
+  ),
+});
+
+// ---------- 3. Tráfico web (GA4) ----------
+
+export const SeccionTrafico = z.object({
+  /** Moneda de la propiedad (ISO 4217) para los Kpi con formato "moneda". */
+  moneda: z.string().regex(/^[A-Z]{3}$/),
+  kpis: z.object({
+    usuarios: Kpi,
+    sesiones: Kpi,
+    usuariosNuevos: Kpi,
+    sesionesOrganicas: Kpi,
+    /** Tiempo medio de interacción por sesión, en segundos. */
+    tiempoInteraccionMedio: Kpi,
+    conversiones: Kpi,
+    ingresos: Kpi,
+  }),
+  evolucion: z.array(SerieMensual),
+  canales: z.array(
+    z.object({ canal: z.string(), sesiones: noNegativo, proporcion: z.number().min(0).max(1) }),
+  ),
+  /** Top 20 por vistas. */
+  paginas: z
+    .array(
+      z.object({
+        ruta: z.string(),
+        titulo: z.string(),
+        vistas: noNegativo,
+        usuarios: noNegativo,
+        tiempoMedioSeg: noNegativo,
+      }),
+    )
+    .max(20),
+});
+
+// ---------- 4. Tendencias (Google Trends) ----------
+
+export const SeccionTendencias = z.object({
+  terminos: z.array(z.string()).min(1).max(5),
+  /** Región de la consulta ("" = mundial). */
+  geo: z.string(),
+  /** Interés en el tiempo (0-100, relativo dentro de esta consulta). */
+  interes: z.array(z.object({ fecha, valores: z.record(z.string(), z.number().min(0).max(100)) })),
+  /** "Tendencias en crecimiento": consultas relacionadas en alza. */
+  enAlza: z
+    .array(
+      z.object({
+        termino: z.string(),
+        consulta: z.string(),
+        crecimiento: noNegativo,
+        explosiva: z.boolean(),
+      }),
+    )
+    .max(25),
+  /** Búsquedas relacionadas más frecuentes (0-100). */
+  relacionadas: z
+    .array(z.object({ termino: z.string(), consulta: z.string(), valor: noNegativo }))
+    .max(25),
+  regiones: z
+    .array(z.object({ termino: z.string(), region: z.string(), interes: noNegativo }))
+    .max(50),
+  /** Interés medio de cada término en el periodo, para la comparación entre términos. */
+  comparacion: z.array(z.object({ termino: z.string(), interesMedio: noNegativo })),
+});
+
+// ---------- 5. GEO (motores de IA) ----------
+
+export const SeccionGeo = z.object({
+  marca: z.string(),
+  motores: z.array(GeoMotor),
+  kpis: z.object({
+    /** Respuestas que mencionan a la marca. */
+    menciones: Kpi,
+    /** Respuestas que citan una URL de la marca como fuente. */
+    comoFuente: Kpi,
+    /** Consultas distintas en las que aparece la marca. */
+    consultasConMarca: Kpi,
+    /** menciones / (menciones de la marca + de todos los competidores), 0..1. */
+    cuotaDeVoz: Kpi,
+  }),
+  porMotor: z.array(
+    z.object({
+      motor: GeoMotor,
+      menciones: noNegativo,
+      comoFuente: noNegativo,
+      consultas: noNegativo,
+    }),
+  ),
+  /** Marca del cliente + competidores, ordenados por menciones. */
+  competidores: z.array(
+    z.object({
+      marca: z.string(),
+      esCliente: z.boolean(),
+      menciones: noNegativo,
+      cuota: z.number().min(0).max(1),
+    }),
+  ),
+  /** Consultas donde aparece la marca (top 30 por menciones). */
+  consultas: z
+    .array(
+      z.object({
+        consulta: z.string(),
+        motores: z.array(GeoMotor),
+        menciones: noNegativo,
+        comoFuente: noNegativo,
+        posicionMedia: z.number().min(1).nullable(),
+      }),
+    )
+    .max(30),
+  /** URLs de la marca citadas por los motores (top 20). */
+  urlsCitadas: z
+    .array(z.object({ url: z.url(), veces: noNegativo, motores: z.array(GeoMotor) }))
+    .max(20),
+  /** Evolución mensual de la visibilidad (0..1) y de las menciones. */
+  evolucion: z.array(SerieMensual),
+});
+
+// ---------- Tablero completo ----------
+
+export const TableroCliente = z.object({
+  cliente: z.object({ nombre: z.string(), slug: z.string() }),
+  periodo: PeriodoComparado,
+  actualizacion: ActualizacionFuentes,
+  /** Cada sección es null si su fuente no está conectada para el cliente. */
+  resumen: SeccionResumen,
+  seo: SeccionSeo.nullable(),
+  trafico: SeccionTrafico.nullable(),
+  tendencias: SeccionTendencias.nullable(),
+  geo: SeccionGeo.nullable(),
+  /** Generado a partir de la fuente demo: la UI muestra un distintivo "Datos de ejemplo". */
+  esDemo: z.boolean(),
+});
+export type TableroCliente = z.infer<typeof TableroCliente>;

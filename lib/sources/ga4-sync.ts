@@ -148,6 +148,7 @@ export async function sincronizarGa4(opciones: {
         keyEvents: f.eventosClave,
         transactions: f.transacciones,
         revenue: f.ingresos,
+        engagementSeconds: f.tiempoInteraccionSeg,
         currency: snapshot.moneda,
         syncedAt: ahora,
       }));

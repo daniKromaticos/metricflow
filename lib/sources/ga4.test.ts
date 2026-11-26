@@ -52,11 +52,12 @@ describe("obtenerDiario", () => {
     runReport
       .mockResolvedValueOnce([fx.paginaUno])
       .mockResolvedValueOnce([fx.paginaDos])
-      .mockResolvedValueOnce([fx.totales]);
+      .mockResolvedValueOnce([fx.totales])
+      .mockResolvedValueOnce([fx.paginas]);
 
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
 
-    expect(runReport).toHaveBeenCalledTimes(3);
+    expect(runReport).toHaveBeenCalledTimes(4);
     expect(runReport.mock.calls[0]![0]).toMatchObject({
       property: "properties/111111111",
       limit: 100000,
@@ -67,6 +68,13 @@ describe("obtenerDiario", () => {
     expect(runReport.mock.calls[1]![0]).toMatchObject({ offset: 2 });
     // Tercera llamada: totales sin dimensiones.
     expect(runReport.mock.calls[2]![0].dimensions).toBeUndefined();
+    // Cuarta: páginas por pagePath + pageTitle, ordenadas por vistas, máx. 100.
+    expect(runReport.mock.calls[3]![0]).toMatchObject({
+      dimensions: [{ name: "pagePath" }, { name: "pageTitle" }],
+      orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
+      limit: 100,
+    });
+    expect(runReport.mock.calls[0]![0].metrics).toContainEqual({ name: "userEngagementDuration" });
 
     expect(snap.filas).toHaveLength(4);
     expect(snap.filas[0]).toMatchObject({
@@ -76,6 +84,7 @@ describe("obtenerDiario", () => {
       sesiones: 120,
       ingresos: 245.5,
       eventosClave: 6,
+      tiempoInteraccionSeg: 9800.5,
     });
     expect(snap.filas[1]!.campana).toBe("(not set)");
     // (other) se conserva y la métrica vacía vale 0.
@@ -83,10 +92,29 @@ describe("obtenerDiario", () => {
     expect(snap.moneda).toBe("EUR");
     expect(snap.zonaHoraria).toBe("Europe/Madrid");
     expect(snap.usuariosActivosTotales).toBe(150);
+    expect(snap.paginas).toEqual([
+      {
+        ruta: "/",
+        titulo: "Inicio | Tienda Ejemplo",
+        vistas: 900,
+        usuariosActivos: 610,
+        tiempoInteraccionSeg: 30500.5,
+      },
+      {
+        ruta: "/productos/cafe",
+        titulo: "(not set)",
+        vistas: 300,
+        usuariosActivos: 220,
+        tiempoInteraccionSeg: 0,
+      },
+    ]);
   });
 
   it("rechaza datos imposibles con un mensaje en español", async () => {
-    runReport.mockResolvedValueOnce([fx.respuestaImposible]).mockResolvedValueOnce([fx.totales]);
+    runReport
+      .mockResolvedValueOnce([fx.respuestaImposible])
+      .mockResolvedValueOnce([fx.totales])
+      .mockResolvedValueOnce([fx.paginas]);
     await expect(crearFuenteGa4().obtenerDiario(consulta)).rejects.toThrow(/formato inesperado/);
   });
 
@@ -133,7 +161,7 @@ describe("obtenerDiario: casos límite", () => {
   const v = (value: string) => ({ value });
   const fila = (campana: string, sesiones: string, canal = "Paid Search") => ({
     dimensionValues: [v("20261120"), v(canal), v(campana)],
-    metricValues: [v(sesiones), v("2"), v("1"), v("1"), v("0"), v("1"), v("10.5")],
+    metricValues: [v(sesiones), v("2"), v("1"), v("1"), v("0"), v("1"), v("10.5"), v("60")],
   });
 
   it("agrupa filas con la misma clave sumando métricas", async () => {
@@ -145,7 +173,8 @@ describe("obtenerDiario: casos límite", () => {
           metadata: fx.metadata,
         },
       ])
-      .mockResolvedValueOnce([fx.totales]);
+      .mockResolvedValueOnce([fx.totales])
+      .mockResolvedValueOnce([fx.paginas]);
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
     expect(snap.filas).toHaveLength(2);
     expect(snap.filas[0]).toMatchObject({
@@ -154,13 +183,15 @@ describe("obtenerDiario: casos límite", () => {
       usuariosActivos: 4,
       transacciones: 2,
       ingresos: 21,
+      tiempoInteraccionSeg: 120,
     });
   });
 
   it("canal o campaña vacíos pasan a (not set)", async () => {
     runReport
       .mockResolvedValueOnce([{ rows: [fila("", "5", "")], rowCount: 1, metadata: fx.metadata }])
-      .mockResolvedValueOnce([fx.totales]);
+      .mockResolvedValueOnce([fx.totales])
+      .mockResolvedValueOnce([fx.paginas]);
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
     expect(snap.filas[0]).toMatchObject({ canal: "(not set)", campana: "(not set)" });
   });
@@ -204,13 +235,14 @@ describe("obtenerDiario: rowCount ausente", () => {
     const v = (value: string) => ({ value });
     const f = (i: number) => ({
       dimensionValues: [v("20261120"), v(`Canal ${i}`), v("(not set)")],
-      metricValues: [v("1"), v("1"), v("1"), v("1"), v("0"), v("0"), v("0")],
+      metricValues: [v("1"), v("1"), v("1"), v("1"), v("0"), v("0"), v("0"), v("0")],
     });
     const completa = Array.from({ length: 100_000 }, (_, i) => f(i));
     runReport
       .mockResolvedValueOnce([{ rows: completa, metadata: fx.metadata }])
       .mockResolvedValueOnce([{ rows: [f(100_000)], metadata: fx.metadata }])
-      .mockResolvedValueOnce([fx.totales]);
+      .mockResolvedValueOnce([fx.totales])
+      .mockResolvedValueOnce([fx.paginas]);
 
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
 
