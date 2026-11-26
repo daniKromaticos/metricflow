@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { UsuarioActual, UsuarioActualCargando } from "@/components/auth/usuario-actual";
 
@@ -7,7 +8,9 @@ export default function LayoutApp({ children }: LayoutProps<"/">) {
     <>
       <header className="border-b bg-background">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-          <span className="text-base font-semibold tracking-tight">MetricFlow</span>
+          <Link href="/" className="text-base font-semibold tracking-tight">
+            MetricFlow
+          </Link>
           <Suspense fallback={<UsuarioActualCargando />}>
             <UsuarioActual />
           </Suspense>

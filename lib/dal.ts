@@ -1,5 +1,6 @@
 import "server-only";
 
+import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import {
@@ -13,8 +14,14 @@ import { supabaseServidor } from "@/lib/supabase/server";
 
 export type { Usuario };
 
-/** Claims verificados del JWT (firma comprobada por Supabase). Una vez por request. */
+/**
+ * Claims verificados del JWT (firma comprobada por Supabase). Una vez por request.
+ * `io()`: getClaims() compara la expiración con Date.now(). Con partialPrefetching el App
+ * Shell puede leer cookies, pero no el reloj; io() saca esta lectura de todo prerender y la
+ * deja para la request real (así tampoco se comparte una sesión a través de una caché).
+ */
 const leerClaims = cache(async () => {
+  await io();
   const supabase = await supabaseServidor();
   const { data, error } = await supabase.auth.getClaims();
   return error ? null : (data?.claims ?? null);
