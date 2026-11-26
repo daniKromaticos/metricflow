@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -71,6 +72,10 @@ export const dataSources = pgTable(
     // Único: si dos fuentes compartieran secreto, borrar una destruiría el de la otra.
     secretId: uuid("secret_id").unique(),
     enabled: boolean("enabled").notNull().default(true),
+    // Estado de la última sincronización (lib/sources/*-sync.ts).
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }),
+    // Mensaje para el equipo (en español, sin secretos). Null si la última fue bien.
+    lastSyncError: text("last_sync_error"),
     ...timestamps,
   },
   (t) => [
@@ -144,4 +149,37 @@ export const clientRuleSettings = pgTable(
     ...timestamps,
   },
   (t) => [primaryKey({ columns: [t.clientId, t.ruleId] })],
+).enableRLS();
+
+// --- Datos de GA4: una fila por cliente × día × canal × campaña (contrato Ga4FilaDiaria) ---
+
+export const ga4Daily = pgTable(
+  "ga4_daily",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    channel: text("channel").notNull(),
+    campaign: text("campaign").notNull(),
+    sessions: integer("sessions").notNull(),
+    // Usuarios activos de esta fila: no sumables entre filas (ver lib/contracts/ga4.ts).
+    activeUsers: integer("active_users").notNull(),
+    newUsers: integer("new_users").notNull(),
+    engagedSessions: integer("engaged_sessions").notNull(),
+    keyEvents: doublePrecision("key_events").notNull(),
+    transactions: integer("transactions").notNull(),
+    revenue: numeric("revenue", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    // Moneda de la propiedad al sincronizar (ISO 4217).
+    currency: text("currency").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.date, t.channel, t.campaign] }),
+    check(
+      "ga4_daily_no_negativos",
+      sql`${t.sessions} >= 0 AND ${t.activeUsers} >= 0 AND ${t.newUsers} >= 0 AND ${t.engagedSessions} >= 0 AND ${t.keyEvents} >= 0 AND ${t.transactions} >= 0 AND ${t.revenue} >= 0`,
+    ),
+    check("ga4_daily_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  ],
 ).enableRLS();
