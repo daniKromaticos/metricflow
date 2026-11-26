@@ -66,3 +66,19 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 ## 2026-11-26 · Migraciones por conexión directa
 **Decisión:** `drizzle-kit migrate` usa `DIRECT_URL` (5432, rol postgres), con `DATABASE_URL` como respaldo. La app usa el pooler en modo transacción (6543) con `prepare: false` y `max: 5`.
 **Por qué:** el DDL necesita una sesión estable, y ALTER DEFAULT PRIVILEGES solo cubre lo que crea el rol que migra.
+
+## 2026-11-26 · Login solo con Google y allowlist en el DAL
+**Estado:** reemplazada por "Login con email y contraseña, solo por invitación" (2026-11-26).
+**Decisión:** Supabase Auth con Google (PKCE, sin proveedor Email). `requireUser()` en `lib/dal.ts` verifica el JWT con `getClaims()` y exige: cuenta solo de Google, sesión iniciada por OAuth (`amr`) y email en `ALLOWED_EMAILS`. `proxy.ts` solo refresca la sesión y redirige a quien no tiene una.
+**Por qué:** la allowlist debe vivir junto a los datos (DAL), no en el proxy. Exigir solo Google + OAuth cierra el ataque de pre-registro con contraseña y linking de identidades.
+**Descartado:** aceptar cualquier cuenta con Google vinculado (vulnerable al linking) y la allowlist en el proxy (es un chequeo optimista, no una puerta).
+
+## 2026-11-26 · Login con email y contraseña, solo por invitación
+**Decisión:** Supabase Auth con email y contraseña. Registro público desactivado: el admin invita desde el dashboard. Los enlaces de invitación y recuperación van a `/auth/confirm` (verifyOtp con token_hash, solo tipos `invite` y `recovery`) y de ahí a `/nueva-contrasena` (mínimo 12 caracteres). `requireUser()` exige cuenta solo de email y email en `ALLOWED_EMAILS`. Login y recuperación responden siempre lo mismo para no revelar qué emails existen.
+**Por qué:** el equipo no necesita Google; menos piezas externas (sin OAuth client en Google Cloud). La invitación evita cuentas ajenas en auth.users (resuelve T-09).
+**Descartado:** Google OAuth (decisión anterior) y enlace mágico, que depende del correo para cada login y el SMTP por defecto de Supabase tiene límites bajos.
+
+## 2026-11-26 · Cambio de contraseña solo desde un enlace de correo reciente
+**Decisión:** `/nueva-contrasena` y `cambiarContrasena` exigen que la sesión venga de un enlace de correo (invitación o recuperación) de hace ≤10 min, según el claim `amr` del JWT con LISTA BLANCA de métodos (otp, recovery, invite, magiclink). Tras cambiarla se cierran las demás sesiones. El enlace del correo lleva a `/confirmar`, que canjea el token por POST (botón "Continuar"), no por GET.
+**Por qué:** una cookie robada no basta para quedarse con la cuenta; los escáneres de correo (Safe Links) no gastan el token de un solo uso; y el canje por Server Action cierra el login-CSRF.
+**Descartado:** lista negra de métodos ("todo menos password"), porque GoTrue añade `token_refresh` con la hora actual en cada refresco; y canje por GET.

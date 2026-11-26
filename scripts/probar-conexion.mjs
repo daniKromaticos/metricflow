@@ -105,8 +105,37 @@ if (base && key) {
     } else {
       const ajustes = await res.json();
       ok("URL y publishable key válidas");
-      if (ajustes.external?.google) ok("login con Google activado");
-      else info("login con Google aún no activado (T-04: Authentication → Providers → Google)");
+      // Login con email y contraseña, cuentas solo por invitación (ver DECISIONES).
+      const revisar = (correcto, bien, malTexto) => {
+        if (correcto) ok(bien);
+        else {
+          mal(malTexto);
+          fallos++;
+        }
+      };
+      revisar(
+        ajustes.external?.email,
+        "proveedor Email activo (login con contraseña)",
+        "el proveedor Email está desactivado: actívalo (Authentication → Sign In / Providers → Email)",
+      );
+      revisar(
+        ajustes.disable_signup,
+        "registro público desactivado (solo por invitación)",
+        'el registro público está abierto: desactiva "Allow new users to sign up" (Authentication → Sign In / Providers)',
+      );
+      const oauth = Object.entries(ajustes.external ?? {})
+        .filter(([proveedor, activo]) => activo && !["email", "phone"].includes(proveedor))
+        .map(([proveedor]) => proveedor);
+      revisar(
+        oauth.length === 0,
+        "sin proveedores OAuth activos",
+        `hay proveedores OAuth activos (${oauth.join(", ")}): el DAL los rechaza, desactívalos`,
+      );
+      revisar(
+        !ajustes.mailer_autoconfirm,
+        "confirmación de email activa",
+        'la confirmación de email está desactivada: activa "Confirm email" (Authentication → Sign In / Providers → Email)',
+      );
     }
   } catch (error) {
     mal(`no se pudo contactar ${new URL(base).hostname}: ${error.message}`);
