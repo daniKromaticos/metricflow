@@ -18,3 +18,6 @@ Formato: `AAAA-MM-DD · T-xx · agente · qué se hizo`
 - 2026-11-26 · T-04 · orquestador · Cierre de feat/auth: commits c6eb382, fcc7eac y 6ab072d; PR #7 a dev con CI en verde.
 - 2026-11-26 · T-06, T-11a · orquestador · Contrato lib/contracts/ga4.ts y migración 0002 (ga4_daily). Delegada la fuente GA4 a sources-dev (T-11b, T-11c). Rama feat/ga4.
 - 2026-11-26 · T-11b, T-11c · sources-dev + orquestador · Fuente GA4 y sync a ga4_daily tras dos rondas de code-reviewer: concurrencia, duplicados (other), logs sin tokens. 211 tests.
+- 2026-11-26 · T-11 · orquestador · Cierre de feat/ga4: commits 4055817, 575daf8 y 14a2f40; PR #8 a dev. PR #7 (auth) ya mergeado.
+- 2026-11-26 · T-06, T-12 · orquestador · Contratos search-console, trends, geo, tablero y GA4 ampliado; migración 0003. Lanzados en paralelo sources-dev (demo + T-11f), rules-dev (construirTablero) y ui-dev (tablero). Rama feat/maqueta-tablero sobre feat/ga4.
+- 2026-11-26 · T-06, T-10, T-11f, T-12, T-30a · orquestador · Cierre de feat/maqueta-tablero: commits 583caf6, eca4ae4, 0c1d2a0, f7e07b0 y 5abe84b, más el commit de docs; gate en verde (288 tests). Push sin PR.
