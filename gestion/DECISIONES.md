@@ -52,3 +52,17 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 ## 2026-11-26 · CI sin secretos, en Node 24
 **Decisión:** el job `gate` corre lint, typecheck, test y build sin variables de entorno, en Node 24.
 **Por qué:** el build no las necesita (la validación es al arrancar), así que ningún secreto llega a GitHub Actions. Node 24 es el target de producción.
+
+## 2026-11-26 · Tests de migraciones con PGlite
+**Decisión:** `db/migrations.test.ts` aplica las migraciones versionadas en PGlite (Postgres en WASM, en memoria) y simula los roles anon/authenticated y Vault de Supabase.
+**Por qué:** prueba el SQL real (checks, RLS, grants, trigger) en cada PR sin necesitar una base ni secretos en CI.
+**Descartado:** Supabase local con Docker en CI (lento y pesado). Limitación: PGlite corre como superusuario, así que los permisos sobre `vault` se verifican a mano en Supabase (T-08).
+
+## 2026-11-26 · Defensa en profundidad sobre RLS
+**Decisión:** además de RLS sin políticas, la migración 0001 quita a anon y authenticated todos los permisos sobre las tablas de public (también las futuras). Un trigger borra el secreto de Vault al borrar o rotar una fuente.
+**Por qué:** un error futuro (una política de prueba, RLS desactivado) no expone datos por la Data API con la publishable key, y no quedan API keys huérfanas de clientes borrados.
+**Descartado:** desactivar la Data API desde el panel de Supabase, porque no queda versionado.
+
+## 2026-11-26 · Migraciones por conexión directa
+**Decisión:** `drizzle-kit migrate` usa `DIRECT_URL` (5432, rol postgres), con `DATABASE_URL` como respaldo. La app usa el pooler en modo transacción (6543) con `prepare: false` y `max: 5`.
+**Por qué:** el DDL necesita una sesión estable, y ALTER DEFAULT PRIVILEGES solo cubre lo que crea el rol que migra.
