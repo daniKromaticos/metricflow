@@ -13,3 +13,14 @@ Una línea por lección no obvia. Formato: `- AAAA-MM-DD · lección (contexto b
 - 2026-11-26 · Para conservar una migración custom al regenerar la 0000, hay que respaldarla antes de borrar db/migrations y restaurarla después de `generate --custom`
 - 2026-11-26 · Con el REVOKE de la 0001, la Data API de Supabase responde 401 (42501, permission denied) antes de evaluar RLS: si algún día responde 200 con [] es que volvieron los grants
 - 2026-11-26 · En Supabase, la URL del Session pooler (5432) también sirve como DATABASE_URL y conecta, pero la app debe usar el Transaction pooler (6543); el 5432 va en DIRECT_URL
+- 2026-11-26 · `new URL("/.//evil.com", base).pathname` normaliza a "//evil.com": validar rutas de redirección DESPUÉS de normalizar (lib/auth/autorizacion.ts)
+- 2026-11-26 · Un Server Component no puede borrar cookies: para cerrar una sesión no autorizada, requireUser() redirige a la ruta /auth/salir, que sí puede
+- 2026-11-26 · `app_metadata.providers` incluye las identidades vinculadas, no el método de ESTA sesión: para eso está el claim `amr` (ya no aplica: el login con Google se eliminó)
+- 2026-11-26 · Las plantillas de correo de Supabase deben apuntar a /auth/confirm?token_hash={{ .TokenHash }}&type=...: con @supabase/ssr el enlace por defecto ({{ .ConfirmationURL }}) no deja la sesión en cookies del servidor
+- 2026-11-26 · GET /auth/v1/settings con la publishable key expone la config de Auth (external.*, disable_signup, mailer_autoconfirm): sirve para verificarla sin entrar al dashboard (scripts/probar-conexion.mjs)
+- 2026-11-26 · GoTrue añade {method:"token_refresh", timestamp: ahora} al amr en cada refresco: para "sesión reciente desde X" usar lista BLANCA de métodos, nunca "distinto de password"
+- 2026-11-26 · Los enlaces de un solo uso en correos no se canjean con GET: Safe Links y antivirus los visitan antes que el usuario. GET muestra un botón; el canje va por POST (Server Action)
+- 2026-11-26 · Los rate limits de Supabase Auth son por IP: si las llamadas salen del servidor (Server Actions), todo el tráfico comparte la IP de Vercel
+- 2026-11-26 · Para no revelar por latencia si un email existe, el trabajo lento (enviar correo) va en after() de next/server; el cliente de Supabase se crea antes, porque cookies() no está disponible tras responder
+- 2026-11-26 · Si un enlace de Supabase llega a la app como /login#access_token=…&type=recovery, la plantilla de correo NO se guardó: usa {{ .ConfirmationURL }} (flujo implícito). Ese fragmento contiene tokens válidos: nunca pegarlo en tickets ni chats
+- 2026-11-26 · Tras verifyOtp (enlace de correo) GoTrue emite amr: [{ method: "otp", timestamp }] (verificado con un JWT real)
