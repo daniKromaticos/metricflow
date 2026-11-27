@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { evaluarSesion, rutaSegura } from "@/lib/auth/autorizacion";
+import { rutaSegura } from "@/lib/auth/autorizacion";
 import {
   type EstadoFormulario,
   erroresPorCampo,
@@ -12,7 +12,8 @@ import {
   esquemaRecuperacion,
   leerFormulario,
 } from "@/lib/auth/formularios";
-import { requireUser, sesionDeEnlaceReciente } from "@/lib/dal";
+import { emailConPerfilActivo } from "@/lib/auth/perfiles";
+import { evaluarClaims, requireUser, sesionDeEnlaceReciente } from "@/lib/dal";
 import { env } from "@/lib/env";
 import { supabaseServidor } from "@/lib/supabase/server";
 
@@ -42,9 +43,9 @@ export async function iniciarSesion(
   }
 
   const { data: claims, error: errorClaims } = await supabase.auth.getClaims();
-  const sesion = evaluarSesion(errorClaims ? null : claims?.claims, env().ALLOWED_EMAILS);
+  const sesion = await evaluarClaims(errorClaims ? null : claims?.claims);
   if (sesion.estado !== "ok") {
-    // Cuenta válida en Supabase pero fuera de la allowlist: no dejar la sesión viva
+    // Cuenta válida en Supabase pero sin perfil activo: no dejar la sesión viva
     // ni revelar que la contraseña era correcta.
     await supabase.auth.signOut({ scope: "local" });
     return { error: CREDENCIALES_INCORRECTAS, email: validado.data.email };
@@ -69,19 +70,21 @@ export async function solicitarRecuperacion(
   }
 
   const { email } = validado.data;
-  if (env().ALLOWED_EMAILS.includes(email)) {
-    // El cliente se crea aquí: cookies() no está disponible una vez enviada la respuesta.
-    const supabase = await supabaseServidor();
-    after(async () => {
-      const { error } = await supabase.auth.resetPasswordForEmail(email);
-      // Sin el email en el log: basta saber que falló (SMTP caído, límite de envíos…).
-      if (error) console.error("[auth] no se pudo enviar el correo de recuperación:", error.code);
-    });
-  }
+  // El cliente se crea aquí: cookies() no está disponible una vez enviada la respuesta.
+  const supabase = await supabaseServidor();
+  // La consulta del perfil también va en after(): su latencia no debe revelar quién tiene
+  // cuenta.
+  after(async () => {
+    const conAcceso = env().ALLOWED_EMAILS.includes(email) || (await emailConPerfilActivo(email));
+    if (!conAcceso) return;
+    const { error } = await supabase.auth.resetPasswordForEmail(email);
+    // Sin el email en el log: basta saber que falló (SMTP caído, límite de envíos…).
+    if (error) console.error("[auth] no se pudo enviar el correo de recuperación:", error.code);
+  });
 
   return {
     mensaje:
-      "Si el email pertenece al equipo, te llegará un correo con un enlace para crear una contraseña nueva.",
+      "Si el email tiene una cuenta en MetricFlow, te llegará un correo con un enlace para crear una contraseña nueva.",
   };
 }
 
@@ -104,7 +107,7 @@ export async function confirmarEnlace(
   if (error) return { error: ENLACE_INVALIDO };
 
   const { data, error: errorClaims } = await supabase.auth.getClaims();
-  if (evaluarSesion(errorClaims ? null : data?.claims, env().ALLOWED_EMAILS).estado !== "ok") {
+  if ((await evaluarClaims(errorClaims ? null : data?.claims)).estado !== "ok") {
     await supabase.auth.signOut({ scope: "local" });
     redirect("/login?error=no-autorizado");
   }

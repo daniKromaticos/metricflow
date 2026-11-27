@@ -49,6 +49,52 @@ export const clients = pgTable(
   (t) => [check("clients_slug_formato", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`)],
 ).enableRLS();
 
+// --- Usuarios y permisos (lib/contracts/acceso.ts) ---
+
+export const rolUsuario = pgEnum("rol_usuario", ["admin", "equipo", "cliente"]);
+
+/**
+ * Perfil de acceso de cada cuenta de Supabase Auth. lib/dal.ts lo lee en CADA request:
+ * desactivar a alguien corta su acceso en la siguiente petición.
+ * `id` = auth.users.id (sin FK: Drizzle no gestiona el schema `auth`).
+ * Los emails de ALLOWED_EMAILS entran como admin aunque no tengan fila (arranque).
+ */
+export const usuarios = pgTable(
+  "usuarios",
+  {
+    id: uuid("id").primaryKey(),
+    email: text("email").notNull().unique(),
+    rol: rolUsuario("rol").notNull(),
+    // Solo para rol cliente: su único workspace. Borrar el cliente borra sus usuarios.
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "cascade" }),
+    // Solo para rol cliente: secciones permitidas (SeccionTablero).
+    secciones: text("secciones")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    activo: boolean("activo").notNull().default(true),
+    // Email del admin que lo invitó (auditoría).
+    invitadoPor: text("invitado_por"),
+    ...timestamps,
+  },
+  (t) => [
+    check("usuarios_email_minusculas", sql`${t.email} = lower(${t.email})`),
+    check(
+      "usuarios_cliente_si_rol_cliente",
+      sql`(${t.rol} = 'cliente') = (${t.clientId} IS NOT NULL)`,
+    ),
+    check(
+      "usuarios_secciones_validas",
+      sql`${t.secciones} <@ ARRAY['resumen','seo','trafico','anuncios','tendencias','geo','reportes']::text[]`,
+    ),
+    check(
+      "usuarios_secciones_segun_rol",
+      sql`CASE WHEN ${t.rol} = 'cliente' THEN cardinality(${t.secciones}) >= 1 ELSE cardinality(${t.secciones}) = 0 END`,
+    ),
+    index("usuarios_cliente").on(t.clientId),
+  ],
+).enableRLS();
+
 // --- Fuentes de datos por cliente ---
 
 export const dataSourceKind = pgEnum("data_source_kind", ["ga4", "algolia", "demo", "meta_ads"]);

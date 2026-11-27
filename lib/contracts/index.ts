@@ -1,4 +1,5 @@
 // Contratos entre módulos (CLAUDE.md, regla 2). Solo el orquestador los modifica.
+export * from "./acceso";
 export * from "./ga4";
 export * from "./meta-ads";
 export * from "./geo";

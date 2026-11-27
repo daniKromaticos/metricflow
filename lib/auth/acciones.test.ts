@@ -17,6 +17,10 @@ const estado = vi.hoisted(() => ({
 
 vi.mock("@/lib/supabase/server", () => ({ supabaseServidor: async () => estado.cliente }));
 vi.mock("@/lib/env", () => ({ env: () => ({ ALLOWED_EMAILS: allowlistDePrueba }) }));
+vi.mock("@/lib/auth/perfiles", () => ({
+  buscarCuenta: async () => ({ emailConfirmado: true, perfil: null }),
+  emailConPerfilActivo: async () => false,
+}));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
     throw new Redireccion(url);
@@ -132,12 +136,15 @@ describe("solicitarRecuperacion", () => {
     expect(cliente().auth.resetPasswordForEmail).toHaveBeenCalledWith("ana@agencia.com");
   });
 
-  it("para un email ajeno no programa nada y responde exactamente lo mismo", async () => {
+  it("para un email ajeno responde exactamente lo mismo y no envía nada", async () => {
     const delEquipo = await solicitarRecuperacion({}, formulario({ email: "ana@agencia.com" }));
     estado.despues = [];
     const ajeno = await solicitarRecuperacion({}, formulario({ email: "intruso@gmail.com" }));
-    expect(estado.despues).toHaveLength(0);
     expect(ajeno).toEqual(delEquipo);
+    // La comprobación del perfil va DESPUÉS de responder (after): su latencia no revela nada.
+    expect(estado.despues).toHaveLength(1);
+    await estado.despues[0]!();
+    expect(cliente().auth.resetPasswordForEmail).not.toHaveBeenCalledWith("intruso@gmail.com");
   });
 
   it("registra el fallo del envío sin el email", async () => {

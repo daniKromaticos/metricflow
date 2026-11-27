@@ -15,9 +15,23 @@ import { EncabezadoSeccion, Panel, SeccionSinConectar, SinDatos } from "./seccio
 import { filasDeInteres } from "./series";
 
 /** 4. Tendencias (Google Trends). Los valores de interés son relativos (0 a 100). */
-export function SeccionTendencias({ tablero }: { tablero: TableroCliente }) {
+export function SeccionTendencias({
+  tablero,
+  puedeConectar = true,
+}: {
+  tablero: TableroCliente;
+  puedeConectar?: boolean;
+}) {
   const { tendencias, actualizacion } = tablero;
-  if (!tendencias) return <SeccionSinConectar titulo="Tendencias" fuente="Google Trends" />;
+  if (!tendencias)
+    return (
+      <SeccionSinConectar
+        titulo="Tendencias"
+        fuente="Google Trends"
+        slugCliente={puedeConectar ? tablero.cliente.slug : undefined}
+        paraCliente={!puedeConectar}
+      />
+    );
 
   const series = tendencias.terminos.map((t) => ({ clave: t, etiqueta: t }));
   const region = tendencias.geo === "" ? "todo el mundo" : tendencias.geo;

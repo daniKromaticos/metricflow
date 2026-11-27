@@ -122,10 +122,10 @@ describe("construirTablero: fuentes ausentes", () => {
     expect(t.trafico).toBeNull();
     expect(t.tendencias).toBeNull();
     expect(t.geo).toBeNull();
-    for (const k of Object.values(t.resumen.kpis)) {
+    for (const k of Object.values(t.resumen!.kpis)) {
       expect(k).toMatchObject({ valor: 0, anterior: null, variacion: null });
     }
-    expect(t.resumen.evolucion).toEqual([]);
+    expect(t.resumen!.evolucion).toEqual([]);
     expect(t.periodo.hasta).toBe("2026-05-14");
     expect(t.periodo.mesParcial).toBe("2026-05");
   });
@@ -139,7 +139,7 @@ describe("construirTablero: fuentes ausentes", () => {
     );
     expect(t.seo).not.toBeNull();
     expect(t.trafico).toBeNull();
-    expect(t.resumen.kpis.sesionesOrganicas.anterior).toBeNull();
+    expect(t.resumen!.kpis.sesionesOrganicas.anterior).toBeNull();
     expect(t.periodo.desde).toBe("2026-04-17");
   });
 });
@@ -162,7 +162,7 @@ describe("construirTablero: SEO", () => {
     expect(k.posicionMedia.valor).toBeCloseTo(8.5);
     expect(k.posicionMedia.anterior).toBe(8);
     expect(k.posicionMedia.mejorSiBaja).toBe(true);
-    expect(t.resumen.kpis.clicsOrganicos.valor).toBe(120);
+    expect(t.resumen!.kpis.clicsOrganicos.valor).toBe(120);
   });
 
   it("sin datos en el periodo anterior: anterior y variación null; CTR 0 con 0 impresiones", () => {
@@ -296,7 +296,7 @@ describe("construirTablero: tráfico", () => {
     expect(k.ingresos.valor).toBe(50);
     expect(t.trafico!.canales.map((c) => c.canal)).toEqual(["Organic Search", "Direct"]);
     expect(t.trafico!.canales[0]!.proporcion).toBeCloseTo(0.75);
-    expect(t.resumen.kpis.sesionesOrganicas.valor).toBe(30);
+    expect(t.resumen!.kpis.sesionesOrganicas.valor).toBe(30);
   });
 
   it("tiempo medio es 0 sin sesiones", () => {
@@ -344,7 +344,7 @@ describe("construirTablero: tráfico", () => {
     expect(usuariosEnRango(snap, "2026-05-09", "2026-05-14")).toBe(40);
     const t = construirTablero(entrada({ ga4: snap }));
     expect(t.trafico!.kpis.usuarios.valor).toBe(77);
-    expect(t.resumen.kpis.usuariosOrganicos.valor).toBe(33);
+    expect(t.resumen!.kpis.usuariosOrganicos.valor).toBe(33);
   });
 
   it("usuarios: rango desplazado usa la entrada que más solape, escalada por sesiones", () => {
@@ -385,7 +385,7 @@ describe("construirTablero: tráfico", () => {
     for (const clave of ["sesionesOrganicas", "conversiones", "ingresos"]) {
       expect(t.trafico!.evolucion.find((e) => e.clave === clave)!.puntos).toHaveLength(3);
     }
-    expect(t.resumen.evolucion.find((e) => e.clave === "sesionesOrganicas")!.puntos).toHaveLength(
+    expect(t.resumen!.evolucion.find((e) => e.clave === "sesionesOrganicas")!.puntos).toHaveLength(
       3,
     );
     expect(t.trafico!.kpis.sesiones.anterior).toBe(7);
@@ -402,8 +402,8 @@ describe("construirTablero: tráfico", () => {
       expect(k.anterior).toBeNull();
       expect(k.variacion).toBeNull();
     }
-    expect(parcial.resumen.kpis.sesionesOrganicas.anterior).toBeNull();
-    expect(parcial.resumen.kpis.usuariosOrganicos.anterior).toBeNull();
+    expect(parcial.resumen!.kpis.sesionesOrganicas.anterior).toBeNull();
+    expect(parcial.resumen!.kpis.usuariosOrganicos.anterior).toBeNull();
     expect(parcial.trafico!.kpis.sesiones.valor).toBe(8);
   });
 
@@ -494,8 +494,8 @@ describe("construirTablero: GEO", () => {
     expect(g.kpis.consultasConMarca.valor).toBe(2);
     expect(g.kpis.cuotaDeVoz.valor).toBeCloseTo(3 / 5);
     // visibilidad: 3 de 4 observaciones del cliente
-    expect(t.resumen.kpis.visibilidadIa.valor).toBeCloseTo(0.75);
-    expect(t.resumen.kpis.visibilidadIa.anterior).toBeCloseTo(0.5);
+    expect(t.resumen!.kpis.visibilidadIa.valor).toBeCloseTo(0.75);
+    expect(t.resumen!.kpis.visibilidadIa.anterior).toBeCloseTo(0.5);
     expect(g.competidores.map((c) => c.marca)).toEqual(["BECO", "Rival"]);
     expect(g.competidores[0]).toMatchObject({ esCliente: true, menciones: 3 });
     expect(g.motores).toEqual(["chatgpt", "gemini"]);
@@ -517,7 +517,7 @@ describe("construirTablero: GEO", () => {
   it("sin observaciones: todo en 0, sin anterior ni división por cero", () => {
     const t = construirTablero(entrada({ geo: geoSnap([]) }));
     expect(t.geo!.kpis.cuotaDeVoz).toMatchObject({ valor: 0, anterior: null });
-    expect(t.resumen.kpis.visibilidadIa).toMatchObject({ valor: 0, anterior: null });
+    expect(t.resumen!.kpis.visibilidadIa).toMatchObject({ valor: 0, anterior: null });
   });
 });
 
@@ -579,7 +579,7 @@ describe("construirTablero: contrato y determinismo", () => {
     expect(TableroCliente.safeParse(a).success).toBe(true);
     expect(a).toEqual(b);
     expect(a.esDemo).toBe(true);
-    expect(a.resumen.evolucion.map((s) => s.clave)).toEqual([
+    expect(a.resumen!.evolucion.map((s) => s.clave)).toEqual([
       "clics",
       "impresiones",
       "sesionesOrganicas",

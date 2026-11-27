@@ -81,6 +81,7 @@ describe("seguridad", () => {
         "ga4_totales",
         "meta_ads_alcance",
         "meta_ads_daily",
+        "usuarios",
         "reports",
       ].sort(),
     );

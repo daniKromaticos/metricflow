@@ -14,9 +14,23 @@ import { EncabezadoSeccion, Panel, SeccionSinConectar, SinDatos } from "./seccio
 import { RejillaKpis } from "./tarjeta-kpi";
 
 /** 3. Tráfico web (Google Analytics 4). */
-export function SeccionTrafico({ tablero }: { tablero: TableroCliente }) {
+export function SeccionTrafico({
+  tablero,
+  puedeConectar = true,
+}: {
+  tablero: TableroCliente;
+  puedeConectar?: boolean;
+}) {
   const { trafico, periodo, actualizacion } = tablero;
-  if (!trafico) return <SeccionSinConectar titulo="Tráfico web" fuente="Google Analytics" />;
+  if (!trafico)
+    return (
+      <SeccionSinConectar
+        titulo="Tráfico web"
+        fuente="Google Analytics"
+        slugCliente={puedeConectar ? tablero.cliente.slug : undefined}
+        paraCliente={!puedeConectar}
+      />
+    );
   const k = trafico.kpis;
   return (
     <section aria-labelledby="titulo-trafico" className="flex flex-col gap-6">

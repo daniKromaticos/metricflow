@@ -6,7 +6,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
 
-vi.mock("@/lib/dal", () => ({ requireUser: vi.fn() }));
+vi.mock("@/lib/dal", () => ({ requireAgencia: vi.fn() }));
 vi.mock("@/db", () => ({ db: () => ({}) }));
 
 import { conectarCuenta, leerConexionMetaAdsPorSlug } from "./meta-ads-conexion";

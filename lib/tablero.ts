@@ -1,10 +1,13 @@
 import "server-only";
 
 import { and, asc, eq, isNull } from "drizzle-orm";
+import { cacheLife, cacheTag } from "next/cache";
+import { etiquetaTableroCliente } from "@/lib/etiquetas-cache";
 import { db } from "@/db";
 import { clients, dataSources } from "@/db/schema";
-import type { TableroCliente } from "@/lib/contracts";
-import { requireUser } from "@/lib/dal";
+import type { SeccionTablero, TableroCliente } from "@/lib/contracts";
+import { esAgencia, puedeVerCliente, puedeVerSeccion } from "@/lib/auth/autorizacion";
+import { requireUser, type Usuario } from "@/lib/dal";
 import { calcularPeriodo, sumarDias, ultimosMeses } from "@/lib/rules/periodos";
 import { construirTablero } from "@/lib/rules/tablero";
 import { crearFuenteDemo } from "@/lib/sources/demo";
@@ -65,7 +68,68 @@ export async function tableroDesdeDemo(entrada: {
  * Con cacheComponents: llamarlo dentro de un <Suspense>.
  */
 export async function obtenerTableroCliente(slug: string): Promise<TableroCliente | null> {
-  await requireUser();
+  const usuario = await requireUser();
+  const tablero = await construirTableroCliente(slug, usuario);
+  return tablero ? recortarTablero(tablero, usuario) : null;
+}
+
+/**
+ * Lo que puede ver este usuario del tablero. Para el equipo de la agencia, todo. Para un
+ * cliente, solo sus secciones permitidas: el resto sale como null (y su fecha de
+ * actualización también), así que esos datos NUNCA llegan a la UI ni al navegador.
+ * Pura: se prueba sin BD.
+ */
+export function recortarTablero(tablero: TableroCliente, usuario: Usuario): TableroCliente {
+  if (esAgencia(usuario)) return tablero;
+  const ve = (s: SeccionTablero) => puedeVerSeccion(usuario, s);
+  const { actualizacion } = tablero;
+  return {
+    ...tablero,
+    resumen: ve("resumen") ? tablero.resumen : null,
+    seo: ve("seo") ? tablero.seo : null,
+    trafico: ve("trafico") ? tablero.trafico : null,
+    anuncios: ve("anuncios") ? (tablero.anuncios ?? null) : null,
+    tendencias: ve("tendencias") ? tablero.tendencias : null,
+    geo: ve("geo") ? tablero.geo : null,
+    actualizacion: {
+      // El Resumen usa GSC, GA4 y GEO: si lo ve, conserva sus fechas.
+      gsc: ve("seo") || ve("resumen") ? actualizacion.gsc : null,
+      ga4: ve("trafico") || ve("resumen") ? actualizacion.ga4 : null,
+      trends: ve("tendencias") ? actualizacion.trends : null,
+      geo: ve("geo") || ve("resumen") ? actualizacion.geo : null,
+      metaAds: ve("anuncios") ? (actualizacion.metaAds ?? null) : null,
+    },
+  };
+}
+
+/** Tablero completo del cliente por slug, si el usuario puede ver ese workspace. */
+async function construirTableroCliente(
+  slug: string,
+  usuario: Usuario,
+): Promise<TableroCliente | null> {
+  const completo = await tableroCompletoPorSlug(slug);
+  // Otro workspace = como si no existiera (404): no revela qué clientes hay.
+  if (!completo || !puedeVerCliente(usuario, completo.clientId)) return null;
+  return completo.tablero;
+}
+
+/**
+ * Tablero COMPLETO (sin recortar) de un cliente, en caché de servidor. Cambiar de pestaña
+ * o volver a la cartera no recalcula 13 meses de datos.
+ *
+ * Seguridad: esta función NO sabe quién pregunta y nunca debe llegar a la UI tal cual. Solo
+ * la llama construirTableroCliente(), que comprueba puedeVerCliente y después recortarTablero
+ * en CADA request. Por eso la entrada de caché es por cliente (no por usuario) sin riesgo.
+ *
+ * Invalidación: updateTag(etiquetaTableroCliente(id)) en las acciones que cambian datos
+ * (sincronizar, conectar/cambiar fuente). cacheLife "minutes" para que el periodo ("hasta
+ * ayer") avance solo aunque nadie sincronice.
+ */
+async function tableroCompletoPorSlug(
+  slug: string,
+): Promise<{ clientId: string; tablero: TableroCliente } | null> {
+  "use cache";
+  cacheLife("minutes");
 
   const [cliente] = await db()
     .select({ id: clients.id, nombre: clients.name, slug: clients.slug })
@@ -73,7 +137,16 @@ export async function obtenerTableroCliente(slug: string): Promise<TableroClient
     .where(and(eq(clients.slug, slug), isNull(clients.archivedAt)))
     .limit(1);
   if (!cliente) return null;
+  cacheTag(etiquetaTableroCliente(cliente.id));
 
+  return { clientId: cliente.id, tablero: await calcularTablero(cliente) };
+}
+
+async function calcularTablero(cliente: {
+  id: string;
+  nombre: string;
+  slug: string;
+}): Promise<TableroCliente> {
   const fuentes = await db()
     .select({ config: dataSources.config })
     .from(dataSources)
@@ -126,10 +199,14 @@ export function momentoDelTablero(sincronizaciones: (string | undefined)[], ahor
 
 /** Clientes activos, por nombre (para /clientes y el selector). */
 export async function listarClientes(): Promise<{ nombre: string; slug: string }[]> {
-  await requireUser();
+  const usuario = await requireUser();
   return db()
     .select({ nombre: clients.name, slug: clients.slug })
     .from(clients)
-    .where(isNull(clients.archivedAt))
+    .where(
+      esAgencia(usuario) || usuario.clienteId === null
+        ? isNull(clients.archivedAt)
+        : and(isNull(clients.archivedAt), eq(clients.id, usuario.clienteId)),
+    )
     .orderBy(asc(clients.name));
 }

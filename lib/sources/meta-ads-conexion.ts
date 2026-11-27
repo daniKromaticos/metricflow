@@ -3,7 +3,7 @@ import "server-only";
 import { and, countDistinct, eq, max, min } from "drizzle-orm";
 import { db } from "@/db";
 import { clients, dataSources, metaAdsAlcance, metaAdsDaily } from "@/db/schema";
-import { requireUser } from "@/lib/dal";
+import { requireAgencia } from "@/lib/dal";
 import { ErrorMetaAds } from "./meta-ads-errores";
 import { type BaseDeDatos, bloquearMetaAdsCliente } from "./meta-ads-sync";
 
@@ -29,7 +29,7 @@ export type ClienteConConexionMetaAds = {
 export async function obtenerConexionMetaAdsPorSlug(
   slug: string,
 ): Promise<ClienteConConexionMetaAds | null> {
-  await requireUser();
+  await requireAgencia();
   return leerConexionMetaAdsPorSlug(db(), slug);
 }
 

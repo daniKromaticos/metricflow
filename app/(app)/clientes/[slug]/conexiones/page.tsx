@@ -4,7 +4,7 @@ import { FormularioGa4 } from "@/components/conexiones/formulario-ga4";
 import { TarjetaGa4, TarjetaGa4Cargando } from "@/components/conexiones/tarjeta-ga4";
 import { FormularioMetaAds } from "@/components/conexiones/formulario-meta-ads";
 import { TarjetaMetaAds, TarjetaMetaAdsCargando } from "@/components/conexiones/tarjeta-meta-ads";
-import { requireUser } from "@/lib/dal";
+import { requireAgencia, SinPermiso } from "@/lib/dal";
 import { listarPropiedadesGa4 } from "@/lib/sources/acciones-ga4";
 import { listarCuentasMetaAds } from "@/lib/sources/acciones-meta-ads";
 import { obtenerConexionGa4PorSlug } from "@/lib/sources/ga4-conexion";
@@ -12,7 +12,32 @@ import { obtenerConexionMetaAdsPorSlug } from "@/lib/sources/meta-ads-conexion";
 
 export const metadata = { title: "Conexiones · MetricFlow" };
 
+/** Conexiones es solo de la agencia: a un usuario cliente la ruta le responde 404. */
+async function exigirAgencia() {
+  try {
+    await requireAgencia();
+  } catch (error) {
+    if (error instanceof SinPermiso) notFound();
+    throw error;
+  }
+}
+
+async function Guardia({ children }: { children: React.ReactNode }) {
+  await exigirAgencia();
+  return children;
+}
+
 export default function PaginaConexiones({ params }: PageProps<"/clientes/[slug]/conexiones">) {
+  return (
+    <Suspense fallback={<TarjetaGa4Cargando />}>
+      <Guardia>
+        <Contenido params={params} />
+      </Guardia>
+    </Suspense>
+  );
+}
+
+function Contenido({ params }: { params: Promise<{ slug: string }> }) {
   return (
     <section aria-labelledby="titulo-conexiones" className="flex flex-col gap-4">
       <div>
@@ -35,7 +60,7 @@ export default function PaginaConexiones({ params }: PageProps<"/clientes/[slug]
 }
 
 async function ContenidoGa4({ params }: { params: Promise<{ slug: string }> }) {
-  await requireUser();
+  await exigirAgencia();
   const { slug } = await params;
   const [datos, respuesta] = await Promise.all([
     obtenerConexionGa4PorSlug(slug),
@@ -62,7 +87,7 @@ async function ContenidoGa4({ params }: { params: Promise<{ slug: string }> }) {
 }
 
 async function ContenidoMetaAds({ params }: { params: Promise<{ slug: string }> }) {
-  await requireUser();
+  await exigirAgencia();
   const { slug } = await params;
   // Las dos consultas son independientes: se lanzan a la vez.
   const [datos, respuesta] = await Promise.all([

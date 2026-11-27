@@ -327,7 +327,8 @@ export const TableroCliente = z.object({
   periodo: PeriodoComparado,
   actualizacion: ActualizacionFuentes,
   /** Cada sección es null si su fuente no está conectada para el cliente. */
-  resumen: SeccionResumen,
+  /** null si el usuario no tiene permiso para el Resumen (lib/tablero.ts lo recorta). */
+  resumen: SeccionResumen.nullable(),
   seo: SeccionSeo.nullable(),
   trafico: SeccionTrafico.nullable(),
   tendencias: SeccionTendencias.nullable(),
