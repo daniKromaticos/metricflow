@@ -125,3 +125,13 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 ## 2026-11-26 · Contratos de Search Console, Trends y GEO
 **Decisión:** GSC guarda filas día × consulta × página × país × dispositivo más totales diarios, porque las filas omiten las búsquedas anonimizadas. Trends guarda valores relativos 0-100 por consulta. GEO usa un contrato genérico: una observación = consulta × motor × fecha × marca, con mención, cita como fuente, posición y URLs.
 **Por qué:** cubren los indicadores pedidos y no dependen del proveedor, que en Trends y GEO todavía no está elegido.
+
+## 2026-11-27 · Meta: un token de usuario del sistema de la agencia, en variable de entorno
+**Decisión:** los clientes comparten sus activos con el Business Manager de Kromáticos; un usuario del sistema con token sin caducidad lee todos. El token vive en `META_SYSTEM_USER_TOKEN` (`lib/env.ts`, opcional), siempre en cabecera `Authorization`, nunca en URL ni logs.
+**Por qué:** es una credencial de la agencia, no de un cliente (Vault es para secretos de clientes); un solo token simplifica la rotación.
+**Descartado:** token por cliente en Vault (cada cliente tendría que generar uno) y tokens de usuario personal (caducan a los 60 días).
+
+## 2026-11-27 · Meta Ads: una fila por día × campaña y alcance exacto aparte
+**Decisión:** `meta_ads_daily` (cliente × día × campaña) y `meta_ads_alcance` (histórico/actual/anterior), mismo patrón que GA4. Solape incremental de 28 días porque Meta reatribuye conversiones. Compras = acción `purchase`, o `offsite_conversion.fb_pixel_purchase` si no hay `purchase` (nunca sumar ambas).
+**Por qué:** los periodos se agregan sin volver a llamar a Meta; el alcance no es sumable.
+**Descartado:** nivel anuncio (volumen sin valor para el reporte) y solape de 3 días (perdería conversiones tardías).

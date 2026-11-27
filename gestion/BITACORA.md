@@ -24,3 +24,5 @@ Formato: `AAAA-MM-DD · T-xx · agente · qué se hizo`
 - 2026-11-27 · T-11d · usuario · GCP configurado (service account metricflow-ga4, ADC con impersonación, Lector en 548656510). ga4:probar OK: 94 filas, 754 sesiones.
 - 2026-11-27 · T-11b · orquestador · lib/sources/ga4.ts: autoPaginate:false en listAccountSummariesAsync (quita AutopaginateTrueWarning).
 - 2026-11-27 · T-12b · orquestador + sources-dev + rules-dev · Contrato Ga4Rango, migración 0004, sync de 13 meses, reglas con usuarios exactos, tablero integrado; revisión: 2 blockers y 8 endurecimientos.
+- 2026-11-27 · T-11e, T-12b · orquestador · Rama feat/conexion-ga4, commits 2488f9a y eab51e3, PR #10 a dev. Incluye fix de ingresos negativos (migración 0005).
+2026-11-27 · T-60 · orquestador · Contrato meta-ads.ts, SeccionAnuncios en tablero.ts, migración 0006 (enum meta_ads, meta_ads_daily, meta_ads_alcance), META_SYSTEM_USER_TOKEN en lib/env.ts.
