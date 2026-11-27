@@ -1,7 +1,7 @@
 # Tablero
 
 ## Objetivo actual
-Fase 2: tablero por cliente (SEO, GA4, Trends, GEO) maquetado con la fuente demo; conexión real de GA4 en curso (T-11d) · Meta Ads (fase A) en curso.
+Fase 2: tablero por cliente (SEO, GA4, Trends, GEO) maquetado con la fuente demo; conexión real de GA4 en curso (T-11d) · Meta Ads (fase A) en curso · Administración y acceso de clientes en curso.
 
 ## Tareas
 
@@ -18,7 +18,7 @@ Fase 2: tablero por cliente (SEO, GA4, Trends, GEO) maquetado con la fuente demo
 | T-08 | 1 | Aplicar migraciones en Supabase (`npm run db:migrate` con DIRECT_URL) y verificar el trigger de Vault: crear secreto → crear data_source algolia → borrarla → el secreto desaparece | usuario | HECHA | T-03 | Migraciones 0000 y 0001 aplicadas en Supabase. Verificado: 4 tablas con RLS, 0 políticas, 0 grants a anon/authenticated, trigger de Vault probado end-to-end con rollback, Data API con publishable key → 401 (42501). |
 | T-09 | 1 | Bloquear el alta de cuentas ajenas en auth.users (hook Before User Created con la allowlist, o desactivar signups tras dar de alta al equipo) | orquestador | HECHA | T-04 | Resuelto por diseño: registro público desactivado en Supabase (solo por invitación). Lo verifica `npm run db:probar`. |
 | T-04b | 1 | Antes de producción: SMTP propio en Supabase, CAPTCHA (Turnstile) en login y recuperación, y límite de intentos propio por IP real + email | orquestador | PENDIENTE | T-04 | Los rate limits de Supabase se aplican a la IP del servidor (todas las peticiones salen de Vercel): un atacante puede bloquear al equipo o probar contraseñas. El SMTP por defecto tiene cuota muy baja |
-| T-04c | 1 | DEUDA TÉCNICA: invitación y recuperación de contraseña por correo no funcionan | orquestador | PENDIENTE | T-04 | Los correos salen con el enlace por defecto de Supabase (flujo implícito, tokens en #access_token) en vez de /confirmar?token_hash=…: revisar que las plantillas Invite user y Reset password estén guardadas y probar de nuevo. El código de /confirmar y /nueva-contrasena está hecho y testeado; falta el flujo real. Mitigación aplicada: /login borra el token del fragmento de la URL. Mientras tanto, altas por el dashboard |
+| T-04c | 1 | DEUDA TÉCNICA: invitación y recuperación de contraseña por correo no funcionan | orquestador | PENDIENTE | T-04 | Los correos salen con el enlace por defecto de Supabase (flujo implícito, tokens en #access_token) en vez de /confirmar?token_hash=…: revisar que las plantillas Invite user y Reset password estén guardadas y probar de nuevo. El código de /confirmar y /nueva-contrasena está hecho y testeado; falta el flujo real. Mitigación aplicada: /login borra el token del fragmento de la URL. Mientras tanto, altas por el dashboard. Se resuelve con T-73. |
 | T-10 | 2 | Fuente demo + seed del cliente de ejemplo | sources-dev | HECHA | T-03, T-06 | Rama feat/maqueta-tablero. Fuente demo determinista para GA4, Search Console, Trends y GEO (escenario beco) + script db:seed-demo (cliente 'BECO (demo)'). Commit 0c1d2a0. |
 | T-11 | 2 | Fuente GA4: credenciales (WIF en Vercel, gcloud ADC + impersonación en local), listar propiedades, consulta diaria y sincronización a ga4_daily | sources-dev | HECHA | T-06 | Rama feat/ga4. Subtareas a–g hechas; WIF en Vercel queda en T-50. |
 | T-11a | 2 | Migración 0002: tabla ga4_daily (cliente × día × canal × campaña) + data_sources.last_synced_at/last_sync_error | orquestador | HECHA | T-03 | Rama feat/ga4. Tests PGlite en verde |
@@ -41,6 +41,10 @@ Fase 2: tablero por cliente (SEO, GA4, Trends, GEO) maquetado con la fuente demo
 | T-62 | 2 | UI Meta Ads: tarjeta en Conexiones, pestaña Anuncios, Meta en la cartera | ui-dev | EN CURSO | T-60, T-61 | |
 | T-63 | 2 | Configurar Meta: app Business en developers.facebook.com, usuario del sistema en el Business Manager de la agencia con las cuentas publicitarias asignadas (ver rendimiento), token sin caducidad con ads_read y business_management en META_SYSTEM_USER_TOKEN (.env.local y Vercel) | usuario | PENDIENTE | | |
 | T-64 | 2 | Fuente Meta orgánico (Facebook + Instagram): seguidores, alcance, visualizaciones, interacción y top publicaciones | sources-dev | PENDIENTE | T-60 | Validar métricas de IG con datos reales antes de fijar el contrato (Meta retiró "impressions" en favor de "views"). |
+| T-70 | 2 | Acceso por roles: contrato acceso.ts, tabla usuarios (migración 0007), DAL con perfil por request (requireAgencia, requireAdmin, tieneAccesoCliente), recorte del tablero en servidor | orquestador | HECHA | | |
+| T-71 | 2 | UI con permisos: secciones no permitidas → 404, navegación por rol, cartera de cliente redirige a su workspace, Conexiones solo agencia | ui-dev | HECHA | T-70 | |
+| T-72 | 2 | Panel /admin/usuarios: invitar (inviteUserByEmail), editar permisos, desactivar/reactivar (ban) | ui-dev | HECHA | T-70 | Incluye «Generar enlace de acceso» (generateLink con hashed_token → /confirmar), válido sin SMTP. Probado: cliente BECO entra solo a sus secciones. |
+| T-73 | 2 | Configurar Supabase: SMTP propio (p. ej. Resend), plantillas Invite user y Reset password con {{ .SiteURL }}/confirmar?token_hash={{ .TokenHash }}&type=invite\|recovery&next=/nueva-contrasena, Site URL, y SUPABASE_SECRET_KEY en .env.local y Vercel | usuario | PENDIENTE | | Resuelve también T-04c. |
 | T-20 | 3 | Fuente Algolia con key en Vault | sources-dev | PENDIENTE | T-06 | |
 | T-21 | 3 | Pestaña "Búsquedas" + formulario de conexión | ui-dev | PENDIENTE | T-20 | |
 | T-30 | 4 | Métricas derivadas + catálogo inicial (~10 reglas) + tests | rules-dev | PENDIENTE | T-06 | |

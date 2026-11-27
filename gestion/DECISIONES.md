@@ -135,3 +135,18 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Decisión:** `meta_ads_daily` (cliente × día × campaña) y `meta_ads_alcance` (histórico/actual/anterior), mismo patrón que GA4. Solape incremental de 28 días porque Meta reatribuye conversiones. Compras = acción `purchase`, o `offsite_conversion.fb_pixel_purchase` si no hay `purchase` (nunca sumar ambas).
 **Por qué:** los periodos se agregan sin volver a llamar a Meta; el alcance no es sumable.
 **Descartado:** nivel anuncio (volumen sin valor para el reporte) y solape de 3 días (perdería conversiones tardías).
+
+## 2026-11-27 · Acceso de clientes por invitación con tres roles
+**Decisión:** roles admin (gestiona usuarios), equipo (ve y opera todos los clientes) y cliente (un único workspace y secciones permitidas por usuario). Perfil en la tabla `usuarios`, leído en cada request por `lib/dal.ts`.
+**Por qué:** los clientes quieren ver su información; desactivar a alguien corta el acceso al instante sin redesplegar.
+**Descartado:** permisos por workspace (todos los usuarios de un cliente verían lo mismo) y varios workspaces por usuario (no hace falta hoy).
+
+## 2026-11-27 · ALLOWED_EMAILS pasa a ser la lista de admins de arranque
+**Decisión:** esos emails entran siempre como admin aunque no tengan fila en `usuarios`.
+**Por qué:** evita quedarse fuera al migrar o si se rompe la tabla; es una vía de emergencia controlada por variable de entorno.
+**Descartado:** migrar el equipo a filas y eliminar la variable.
+
+## 2026-11-27 · Los permisos se aplican en el servidor recortando el tablero
+**Decisión:** `obtenerTableroCliente` devuelve `null` para otro workspace (404, no revela que existe) y pone a `null` las secciones no permitidas y sus fechas antes de llegar a la UI. Las páginas sin permiso responden 404; Conexiones y sincronizar exigen `requireAgencia`. El Resumen mezcla KPI de SEO, tráfico orgánico y GEO: quien ve Resumen ve esos KPI (se avisa en el panel).
+**Por qué:** ocultar en la UI no protege, porque los datos viajarían al navegador.
+**Descartado:** filtrar solo en componentes.
