@@ -83,6 +83,21 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Por qué:** una cookie robada no basta para quedarse con la cuenta; los escáneres de correo (Safe Links) no gastan el token de un solo uso; y el canje por Server Action cierra el login-CSRF.
 **Descartado:** lista negra de métodos ("todo menos password"), porque GoTrue añade `token_refresh` con la hora actual en cada refresco; y canje por GET.
 
+## 2026-11-27 · GA4: totales no sumables y páginas en tablas aparte
+**Decisión:** `ga4_totales` guarda por cliente los totales de histórico, actual y anterior con usuarios activos exactos, orgánicos, zona horaria y moneda. `ga4_paginas` guarda el top 100 del periodo actual. Ambas se reemplazan en la misma transacción de la sync. El contrato `Ga4Snapshot` añade `usuariosPorRango` y `rangoPaginas` opcionales.
+**Por qué:** los usuarios activos no son sumables entre días; solo GA4 sabe el total de un rango.
+**Descartado:** sumar usuarios diarios (sobreestima) y consultar GA4 en cada render (lento y con cuota).
+
+## 2026-11-27 · El tablero se calcula a fecha de la última sincronización
+**Decisión:** `lib/tablero.ts` usa como "ahora" el `obtenidoEn` de GA4, que es el mismo `synced_at` escrito con el mismo instante de la sync.
+**Por qué:** los usuarios exactos y las páginas corresponden al periodo de la sync; recalcular con la fecha de hoy los convertiría en estimados sin avisar tras medianoche UTC.
+**Descartado:** marcar "estimado" en la UI, y depender solo de una sync diaria.
+
+## 2026-11-27 · Histórico de GA4: ventana móvil de 13 meses
+**Decisión:** la sync guarda desde el inicio de las series del tablero (12 meses más el mes en curso, o el periodo anterior si empieza antes), rellena lo que falte y borra las filas más viejas.
+**Por qué:** la lectura del tablero y la cartera no crecen sin límite.
+**Descartado:** histórico acumulado sin recortar.
+
 ## 2026-11-26 · Datos de GA4 en filas diarias
 **Decisión:** la tabla `ga4_daily` guarda una fila por cliente × día × canal × campaña con las métricas de GA4. La sincronización reemplaza en una transacción el rango consultado: 90 días la primera vez y después desde 3 días antes de la última sincronización, porque GA4 reprocesa datos recientes.
 **Por qué:** cualquier periodo (semana contra semana anterior, mes, etc.) se calcula agregando filas, sin volver a llamar a GA4. Las reglas trabajan sobre datos propios y reproducibles.
