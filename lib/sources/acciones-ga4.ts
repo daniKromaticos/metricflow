@@ -6,7 +6,8 @@ import { requireUser } from "@/lib/dal";
 import { crearFuenteGa4 } from "./ga4";
 import { ErrorGa4 } from "./ga4-errores";
 import { datosParaLog, type ResultadoSincronizacion, sincronizarGa4 } from "./ga4-sync";
-import type { Ga4Propiedad } from "@/lib/contracts";
+import { Ga4PropiedadId, type Ga4Propiedad } from "@/lib/contracts";
+import { conectarPropiedad } from "./ga4-conexion";
 
 const ClientId = z.uuid("Identificador de cliente inválido");
 
@@ -21,8 +22,16 @@ type Resultado<T> = ({ ok: true } & T) | { ok: false; mensaje: string };
  */
 function aFallo(error: unknown): { ok: false; mensaje: string } {
   if (error instanceof ErrorGa4) return { ok: false, mensaje: error.message };
-  if (error instanceof z.ZodError)
-    return { ok: false, mensaje: "Identificador de cliente inválido." };
+  if (error instanceof z.ZodError) {
+    const campo = error.issues[0]?.path[0];
+    return {
+      ok: false,
+      mensaje:
+        campo === "propiedadId"
+          ? "El ID de la propiedad de GA4 debe contener solo dígitos."
+          : "Identificador de cliente inválido.",
+    };
+  }
   console.error("[acciones-ga4] error inesperado", datosParaLog(error));
   return { ok: false, mensaje: MENSAJE_GENERICO };
 }
@@ -50,6 +59,37 @@ export async function listarPropiedadesGa4(): Promise<Resultado<{ propiedades: G
   await requireUser();
   try {
     return { ok: true, propiedades: await crearFuenteGa4().listarPropiedades() };
+  } catch (error) {
+    return aFallo(error);
+  }
+}
+
+const EntradaConexion = z.object({
+  clientId: ClientId,
+  propiedadId: Ga4PropiedadId,
+});
+
+/** Conecta (o cambia) la propiedad GA4 de un cliente tras comprobar que la cuenta de servicio la ve. */
+export async function conectarPropiedadGa4(
+  clientId: string,
+  propiedadId: string,
+): Promise<Resultado<{ cambio: "nueva" | "cambiada" | "sin_cambios" | "reactivada" }>> {
+  await requireUser();
+  try {
+    const entrada = EntradaConexion.parse({ clientId, propiedadId });
+    const propiedades = await crearFuenteGa4().listarPropiedades();
+    if (!propiedades.some((p) => p.id === entrada.propiedadId)) {
+      return {
+        ok: false,
+        mensaje: "La cuenta de servicio no tiene acceso a esa propiedad de GA4.",
+      };
+    }
+    const { cambio } = await conectarPropiedad({
+      clientId: entrada.clientId,
+      propiedadId: entrada.propiedadId,
+      baseDeDatos: db(),
+    });
+    return { ok: true, cambio };
   } catch (error) {
     return aFallo(error);
   }

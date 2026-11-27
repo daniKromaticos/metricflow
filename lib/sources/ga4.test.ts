@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as fx from "./__fixtures__/ga4-respuestas";
 
 const runReport = vi.fn();
+const batchRunReports = vi.fn();
 const listAccountSummariesAsync = vi.fn();
 
 vi.mock("@google-analytics/data", () => ({
   BetaAnalyticsDataClient: class {
     runReport = runReport;
+    batchRunReports = batchRunReports;
   },
 }));
 vi.mock("@google-analytics/admin", () => ({
@@ -23,6 +25,7 @@ const consulta = { propiedadId: "111111111", desde: "2026-11-20", hasta: "2026-1
 
 beforeEach(() => {
   runReport.mockReset();
+  batchRunReports.mockReset();
   listAccountSummariesAsync.mockReset();
 });
 
@@ -248,5 +251,104 @@ describe("obtenerDiario: rowCount ausente", () => {
 
     expect(snap.filas).toHaveLength(100_001);
     expect(runReport.mock.calls[1]![0]).toMatchObject({ offset: 100_000 });
+  });
+});
+
+describe("obtenerTotales", () => {
+  const consultaTotales = {
+    propiedadId: "111111111",
+    historico: { desde: "2025-12-01", hasta: "2026-11-26" },
+    actual: { desde: "2026-10-29", hasta: "2026-11-25" },
+    anterior: { desde: "2026-10-01", hasta: "2026-10-28" },
+  };
+
+  it("pide todo en un solo batchRunReports y asigna cada rango por su índice", async () => {
+    batchRunReports.mockResolvedValueOnce([fx.lote]);
+
+    const t = await crearFuenteGa4().obtenerTotales(consultaTotales);
+
+    expect(batchRunReports).toHaveBeenCalledTimes(1);
+    expect(runReport).not.toHaveBeenCalled();
+    const peticion = batchRunReports.mock.calls[0]![0];
+    expect(peticion.property).toBe("properties/111111111");
+    expect(peticion.requests).toHaveLength(3);
+    expect(peticion.requests[0].dateRanges).toEqual([
+      { startDate: "2025-12-01", endDate: "2026-11-26" },
+      { startDate: "2026-10-29", endDate: "2026-11-25" },
+      { startDate: "2026-10-01", endDate: "2026-10-28" },
+    ]);
+    expect(peticion.requests[1].dimensionFilter.filter).toMatchObject({
+      fieldName: "sessionDefaultChannelGroup",
+      stringFilter: { matchType: "EXACT", value: "Organic Search" },
+    });
+    expect(peticion.requests[2]).toMatchObject({
+      dateRanges: [{ startDate: "2026-10-29", endDate: "2026-11-25" }],
+      limit: 100,
+    });
+
+    expect(t.zonaHoraria).toBe("Europe/Madrid");
+    expect(t.historico).toEqual({
+      ...consultaTotales.historico,
+      usuariosActivos: 5000,
+      usuariosOrganicos: 2100,
+    });
+    expect(t.actual).toMatchObject({ usuariosActivos: 450, usuariosOrganicos: 190 });
+    // Sin fila orgánica para el rango 2: vale 0.
+    expect(t.anterior).toMatchObject({ usuariosActivos: 410, usuariosOrganicos: 0 });
+    expect(t.paginas).toHaveLength(2);
+    expect(t.paginas[0]).toMatchObject({ ruta: "/", vistas: 900 });
+  });
+
+  it("traduce errores de cuota a un ErrorGa4 en español", async () => {
+    batchRunReports.mockRejectedValueOnce(
+      Object.assign(new Error("8 RESOURCE_EXHAUSTED"), { code: 8 }),
+    );
+    await expect(crearFuenteGa4().obtenerTotales(consultaTotales)).rejects.toThrow(
+      /cuota de la API/,
+    );
+  });
+
+  it("falla si GA4 devuelve menos informes de los pedidos", async () => {
+    batchRunReports.mockResolvedValueOnce([{ reports: [fx.lote.reports[0]] }]);
+    await expect(crearFuenteGa4().obtenerTotales(consultaTotales)).rejects.toThrow(
+      /menos informes/,
+    );
+  });
+
+  it("filas que no casan con date_range_N o con índice fuera de rango: error, no ceros", async () => {
+    const mala = (valor: string) => ({
+      reports: [
+        {
+          metadata: { timeZone: "Europe/Madrid" },
+          rows: [{ dimensionValues: [{ value: valor }], metricValues: [{ value: "5" }] }],
+        },
+        fx.lote.reports[1],
+        fx.lote.reports[2],
+      ],
+    });
+    for (const valor of ["algo_raro", "date_range_7"]) {
+      batchRunReports.mockResolvedValueOnce([mala(valor)]);
+      await expect(crearFuenteGa4().obtenerTotales(consultaTotales)).rejects.toThrow(
+        /formato inesperado/,
+      );
+    }
+  });
+
+  it("sin filas devuelve 0 en los tres rangos", async () => {
+    batchRunReports.mockResolvedValueOnce([
+      { reports: [{ rows: [] }, { rows: [] }, { rows: [] }] },
+    ]);
+    const t = await crearFuenteGa4().obtenerTotales(consultaTotales);
+    expect([t.historico, t.actual, t.anterior].map((r) => r.usuariosActivos)).toEqual([0, 0, 0]);
+  });
+
+  it("rechaza un rango invertido antes de llamar a Google", async () => {
+    await expect(
+      crearFuenteGa4().obtenerTotales({
+        ...consultaTotales,
+        actual: { desde: "2026-11-25", hasta: "2026-10-29" },
+      }),
+    ).rejects.toThrow();
+    expect(batchRunReports).not.toHaveBeenCalled();
   });
 });

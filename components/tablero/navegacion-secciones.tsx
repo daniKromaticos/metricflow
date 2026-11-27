@@ -10,6 +10,7 @@ const SECCIONES = [
   { ruta: "/trafico", nombre: "Tráfico web" },
   { ruta: "/tendencias", nombre: "Tendencias" },
   { ruta: "/geo", nombre: "GEO" },
+  { ruta: "/conexiones", nombre: "Conexiones" },
 ] as const;
 
 /** Pestañas del tablero como enlaces (cada sección es una subruta con su propia carga). */

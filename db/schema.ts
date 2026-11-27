@@ -92,6 +92,67 @@ export const dataSources = pgTable(
   ],
 ).enableRLS();
 
+// --- GA4: totales no sumables y páginas (se reemplazan en cada sincronización) ---
+
+/**
+ * Usuarios activos exactos de un rango, calculados por GA4 (no se derivan de ga4_daily).
+ * Una fila por cliente y tipo:
+ * - `historico`: rango completo guardado en ga4_daily (su `desde` marca hasta dónde llega
+ *   el histórico; la sync rellena si es posterior al inicio de las series del tablero).
+ * - `actual` / `anterior`: periodo del tablero y el anterior en el momento de sincronizar.
+ */
+export const ga4Totales = pgTable(
+  "ga4_totales",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    tipo: text("tipo").notNull(),
+    desde: date("desde").notNull(),
+    hasta: date("hasta").notNull(),
+    activeUsers: integer("active_users").notNull(),
+    organicActiveUsers: integer("organic_active_users").notNull(),
+    // Zona horaria IANA de la propiedad al sincronizar.
+    timeZone: text("time_zone").notNull(),
+    // Moneda de la propiedad (ISO 4217) al sincronizar.
+    currency: text("currency").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.tipo] }),
+    check("ga4_totales_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("ga4_totales_tipo", sql`${t.tipo} IN ('historico', 'actual', 'anterior')`),
+    check("ga4_totales_rango", sql`${t.desde} <= ${t.hasta}`),
+    check("ga4_totales_no_negativos", sql`${t.activeUsers} >= 0 AND ${t.organicActiveUsers} >= 0`),
+  ],
+).enableRLS();
+
+/** Páginas más visitadas (top 100) del periodo actual del tablero al sincronizar. */
+export const ga4Paginas = pgTable(
+  "ga4_paginas",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    title: text("title").notNull(),
+    desde: date("desde").notNull(),
+    hasta: date("hasta").notNull(),
+    views: integer("views").notNull(),
+    activeUsers: integer("active_users").notNull(),
+    engagementSeconds: doublePrecision("engagement_seconds").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.path] }),
+    check("ga4_paginas_rango", sql`${t.desde} <= ${t.hasta}`),
+    check(
+      "ga4_paginas_no_negativos",
+      sql`${t.views} >= 0 AND ${t.activeUsers} >= 0 AND ${t.engagementSeconds} >= 0`,
+    ),
+  ],
+).enableRLS();
+
 // --- Reportes generados por IA ---
 
 export const reportStatus = pgEnum("report_status", ["pending", "completed", "failed"]);
@@ -169,6 +230,7 @@ export const ga4Daily = pgTable(
     engagedSessions: integer("engaged_sessions").notNull(),
     keyEvents: doublePrecision("key_events").notNull(),
     transactions: integer("transactions").notNull(),
+    // Puede ser negativo: los reembolsos de GA4 restan ingresos (ver lib/contracts/ga4.ts).
     revenue: numeric("revenue", { precision: 14, scale: 2, mode: "number" }).notNull(),
     // Tiempo de interacción total en segundos (userEngagementDuration). Sumable.
     engagementSeconds: doublePrecision("engagement_seconds").notNull().default(0),
@@ -180,7 +242,7 @@ export const ga4Daily = pgTable(
     primaryKey({ columns: [t.clientId, t.date, t.channel, t.campaign] }),
     check(
       "ga4_daily_no_negativos",
-      sql`${t.sessions} >= 0 AND ${t.activeUsers} >= 0 AND ${t.newUsers} >= 0 AND ${t.engagedSessions} >= 0 AND ${t.keyEvents} >= 0 AND ${t.transactions} >= 0 AND ${t.revenue} >= 0 AND ${t.engagementSeconds} >= 0`,
+      sql`${t.sessions} >= 0 AND ${t.activeUsers} >= 0 AND ${t.newUsers} >= 0 AND ${t.engagedSessions} >= 0 AND ${t.keyEvents} >= 0 AND ${t.transactions} >= 0 AND ${t.engagementSeconds} >= 0`,
     ),
     check("ga4_daily_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
   ],

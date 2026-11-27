@@ -84,13 +84,13 @@ export function construirTablero(entrada: EntradaTablero): TableroCliente {
     resumen.kpis.usuariosOrganicos = crearKpi(
       "Usuarios orgánicos",
       a.usuariosOrganicos,
-      p.hayDatos ? p.usuariosOrganicos : null,
+      p.hayDatos && p.cubierto ? p.usuariosOrganicos : null,
       "entero",
     );
     resumen.kpis.sesionesOrganicas = crearKpi(
       "Sesiones orgánicas",
       a.sesionesOrganicas,
-      p.hayDatos ? p.sesionesOrganicas : null,
+      p.hayDatos && p.cubierto ? p.sesionesOrganicas : null,
       "entero",
     );
     resumen.evolucion.push(

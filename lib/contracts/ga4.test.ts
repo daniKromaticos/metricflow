@@ -52,6 +52,10 @@ describe("contrato GA4", () => {
     expect(Ga4FilaDiaria.safeParse({ ...fila, ...cambio }).success).toBe(false);
   });
 
+  it("acepta ingresos negativos (reembolsos de GA4)", () => {
+    expect(Ga4FilaDiaria.safeParse({ ...fila, ingresos: -35.5 }).success).toBe(true);
+  });
+
   it("acepta eventos clave decimales (GA4 permite ponderarlos)", () => {
     expect(Ga4FilaDiaria.safeParse({ ...fila, eventosClave: 2.5 }).success).toBe(true);
   });

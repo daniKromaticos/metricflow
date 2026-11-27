@@ -64,3 +64,27 @@ export const resumenesDeCuentas = [
   },
   { displayName: "Otra Cuenta", propertySummaries: [] },
 ];
+
+/** batchRunReports de obtenerTotales: usuarios (3 rangos), usuarios orgánicos y páginas del actual. */
+export const lote = {
+  reports: [
+    {
+      metadata: { timeZone: "Europe/Madrid", currencyCode: "EUR" },
+      // Orden de filas distinto al de los rangos: se asigna por el índice date_range_N.
+      rows: [
+        { dimensionValues: [v("date_range_0")], metricValues: [v("5000")] },
+        { dimensionValues: [v("date_range_2")], metricValues: [v("410")] },
+        { dimensionValues: [v("date_range_1")], metricValues: [v("450")] },
+      ],
+    },
+    {
+      metadata: { timeZone: "Europe/Madrid", currencyCode: "EUR" },
+      // El rango 2 no tuvo usuarios orgánicos: GA4 omite la fila y debe valer 0.
+      rows: [
+        { dimensionValues: [v("date_range_0")], metricValues: [v("2100")] },
+        { dimensionValues: [v("date_range_1")], metricValues: [v("190")] },
+      ],
+    },
+    { metadata: { timeZone: "Europe/Madrid" }, rows: paginas.rows },
+  ],
+};

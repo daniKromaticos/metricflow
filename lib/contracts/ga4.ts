@@ -34,8 +34,11 @@ export const Ga4Metricas = z.object({
   eventosClave: importe,
   /** Transacciones de ecommerce (transactions). */
   transacciones: entero,
-  /** Ingresos por compras en la moneda de la propiedad (purchaseRevenue). */
-  ingresos: importe,
+  /**
+   * Ingresos por compras en la moneda de la propiedad (purchaseRevenue). Puede ser NEGATIVO:
+   * los reembolsos (evento refund) restan ingresos en el día y canal en que se registran.
+   */
+  ingresos: z.number().finite(),
   /**
    * Tiempo de interacción total en segundos (userEngagementDuration). Sumable.
    * Tiempo medio por sesión = tiempoInteraccionSeg / sesiones (lo calcula lib/rules).
@@ -69,6 +72,25 @@ export const Ga4Pagina = z.object({
 });
 export type Ga4Pagina = z.infer<typeof Ga4Pagina>;
 
+/** Rango cerrado de fechas (YYYY-MM-DD, zona horaria de la propiedad). */
+export const Ga4Rango = z
+  .object({ desde: z.iso.date(), hasta: z.iso.date() })
+  .refine((r) => r.desde <= r.hasta, { path: ["hasta"], message: "hasta debe ser ≥ desde" });
+export type Ga4Rango = z.infer<typeof Ga4Rango>;
+
+/** Usuarios activos distintos de un rango, según GA4 (no derivables de las filas). */
+export const Ga4UsuariosRango = z
+  .object({
+    desde: z.iso.date(),
+    hasta: z.iso.date(),
+    /** Usuarios activos del rango, todos los canales. */
+    usuariosActivos: entero,
+    /** Usuarios activos del rango con sesión de canal "Organic Search". */
+    usuariosOrganicos: entero,
+  })
+  .refine((r) => r.desde <= r.hasta, { path: ["hasta"], message: "hasta debe ser ≥ desde" });
+export type Ga4UsuariosRango = z.infer<typeof Ga4UsuariosRango>;
+
 /** Resultado de consultar un rango de fechas a GA4. */
 export const Ga4Snapshot = z
   .object({
@@ -80,8 +102,19 @@ export const Ga4Snapshot = z
     desde: z.iso.date(),
     hasta: z.iso.date(),
     filas: z.array(Ga4FilaDiaria),
-    /** Páginas más visitadas del rango completo (máx. 100, ordenadas por vistas). */
+    /**
+     * Páginas más visitadas (máx. 100, ordenadas por vistas) del rango `rangoPaginas`;
+     * si no viene, del rango completo del snapshot.
+     */
     paginas: z.array(Ga4Pagina).max(100),
+    /** Rango al que corresponden `paginas` (p. ej. el periodo actual del tablero). */
+    rangoPaginas: Ga4Rango.optional(),
+    /**
+     * Usuarios activos EXACTOS (calculados por GA4) de rangos concretos, p. ej. el periodo
+     * actual y el anterior del tablero. lib/rules los usa cuando el rango pedido coincide;
+     * si no, estima a partir de `usuariosActivosTotales`.
+     */
+    usuariosPorRango: z.array(Ga4UsuariosRango).optional(),
     /**
      * Usuarios activos del rango completo, calculados por GA4 (no sumables desde las filas:
      * un usuario que vuelve varios días contaría varias veces).

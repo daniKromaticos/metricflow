@@ -19,15 +19,16 @@ export function filasEnRango(
 
 /**
  * Usuarios activos NO son sumables (ni entre días ni entre canales). Solo GA4 sabe cuántos
- * usuarios distintos hubo en un rango. Reglas:
- * - Si el rango pedido coincide con el del snapshot y no se filtra por canal, se usa
- *   `usuariosActivosTotales` (exacto).
- * - Si no (snapshot largo de 12 meses, o solo orgánico), se ESTIMA repartiendo
- *   `usuariosActivosTotales` en proporción a las sesiones del rango sobre las del snapshot,
- *   limitado por la suma diaria de usuarios activos (cota superior real). Sumar usuarios
- *   diarios sobrestimaría porque un usuario recurrente cuenta cada día; la estimación
- *   proporcional es menos sesgada y estable. Consecuencia: la variación de usuarios sigue de
- *   cerca la de sesiones. La fuente debería pedir a GA4 el total exacto de cada periodo.
+ * usuarios distintos hubo en un rango. Reglas, en orden:
+ * 1. Si `usuariosPorRango` trae una entrada con desde/hasta EXACTAMENTE iguales al rango
+ *    pedido, se usa (`usuariosActivos`, o `usuariosOrganicos` si `soloOrganico`): exacto.
+ * 2. Si el rango coincide con el del snapshot y no se filtra por canal, se usa
+ *    `usuariosActivosTotales` (exacto).
+ * 3. Si no, se ESTIMA repartiendo `usuariosActivosTotales` en proporción a las sesiones del
+ *    rango sobre las del snapshot, limitado por la suma diaria de usuarios activos (cota
+ *    superior real). Sumar usuarios diarios sobrestimaría porque un usuario recurrente cuenta
+ *    cada día; la estimación proporcional es menos sesgada y estable. Consecuencia: la
+ *    variación de usuarios sigue de cerca la de sesiones.
  */
 export function usuariosEnRango(
   ga4: Ga4Snapshot,
@@ -35,6 +36,8 @@ export function usuariosEnRango(
   hasta: string,
   soloOrganico = false,
 ): number {
+  const exacto = ga4.usuariosPorRango?.find((r) => r.desde === desde && r.hasta === hasta);
+  if (exacto) return soloOrganico ? exacto.usuariosOrganicos : exacto.usuariosActivos;
   const filas = filasEnRango(ga4, desde, hasta, soloOrganico);
   if (!soloOrganico && desde === ga4.desde && hasta === ga4.hasta) {
     return ga4.usuariosActivosTotales;
@@ -47,6 +50,24 @@ export function usuariosEnRango(
   return Math.min(estimado, suma(filas.map((f) => f.usuariosActivos)));
 }
 
+/**
+ * Cobertura: el histórico del snapshot empieza en `ga4.desde`, que puede ser posterior al
+ * inicio de las series del tablero. Un rango solo es comparable si empieza en o después de
+ * `ga4.desde` (si no, está incompleto y no debe usarse como "periodo anterior").
+ */
+export function rangoCubierto(ga4: Ga4Snapshot, desde: string): boolean {
+  return desde >= ga4.desde;
+}
+
+/**
+ * Meses con datos completos por cobertura: los que empiezan en o después de `ga4.desde`.
+ * Los anteriores, y el mes en que `ga4.desde` cae a mitad, se tratan como SIN DATO: no se
+ * pintan (el contrato omite el punto en vez de pintar 0).
+ */
+export function mesesCubiertos(ga4: Ga4Snapshot, meses: readonly string[]): string[] {
+  return meses.filter((m) => `${m}-01` >= ga4.desde);
+}
+
 /** Totales de GA4 en un rango (usuarios según `usuariosEnRango`). */
 export function totalesGa4(ga4: Ga4Snapshot, desde: string, hasta: string) {
   const filas = filasEnRango(ga4, desde, hasta);
@@ -54,6 +75,8 @@ export function totalesGa4(ga4: Ga4Snapshot, desde: string, hasta: string) {
   const sesiones = suma(filas.map((f) => f.sesiones));
   return {
     hayDatos: filas.length > 0,
+    /** Rango dentro del histórico (ver `rangoCubierto`). */
+    cubierto: rangoCubierto(ga4, desde),
     sesiones,
     sesionesOrganicas: suma(organicas.map((f) => f.sesiones)),
     usuariosNuevos: suma(filas.map((f) => f.usuariosNuevos)),
@@ -68,9 +91,13 @@ export function totalesGa4(ga4: Ga4Snapshot, desde: string, hasta: string) {
 
 /**
  * Sección "Tráfico web". Orgánico = canal "Organic Search". Conversiones = eventosClave.
- * Las páginas vienen de un informe del snapshot COMPLETO (no se pueden partir por periodo);
- * tiempo medio por página = tiempo de interacción / vistas.
- * El KPI "anterior" es null si no hay filas en el periodo anterior.
+ * Las páginas son las de `ga4.paginas`: un informe aparte que no se puede partir por periodo.
+ * Corresponden a `ga4.rangoPaginas` (p. ej. el periodo actual, en datos reales) o, si no
+ * viene, al rango completo del snapshot (fuente demo). Aquí se usan tal cual.
+ * Tiempo medio por página = tiempo de interacción / vistas.
+ * El KPI "anterior" es null si no hay filas en el periodo anterior o si este empieza antes de
+ * `ga4.desde` (cobertura parcial: no se compara contra un periodo incompleto).
+ * Las series mensuales omiten los meses sin cobertura (ver `mesesCubiertos`).
  */
 export function construirTrafico(
   ga4: Ga4Snapshot,
@@ -79,9 +106,10 @@ export function construirTrafico(
 ): SeccionTraficoCalculada {
   const a = totalesGa4(ga4, periodo.desde, periodo.hasta);
   const p = totalesGa4(ga4, periodo.anteriorDesde, periodo.anteriorHasta);
-  const prev = (k: Exclude<keyof typeof a, "hayDatos">): number | null =>
-    p.hayDatos ? p[k] : null;
+  const prev = (k: Exclude<keyof typeof a, "hayDatos" | "cubierto">): number | null =>
+    p.hayDatos && p.cubierto ? p[k] : null;
 
+  const cubiertos = mesesCubiertos(ga4, meses);
   const filas = filasEnRango(ga4, periodo.desde, periodo.hasta);
   const porCanal = new Map<string, number>();
   for (const f of filas) porCanal.set(f.canal, (porCanal.get(f.canal) ?? 0) + f.sesiones);
@@ -142,10 +170,10 @@ export function construirTrafico(
     },
     evolucion: [
       ...evolucionSesiones(ga4, meses),
-      serieMensual("conversiones", "Conversiones", "decimal", meses, ga4.filas, (m) =>
+      serieMensual("conversiones", "Conversiones", "decimal", cubiertos, ga4.filas, (m) =>
         suma(m.map((f) => f.eventosClave)),
       ),
-      serieMensual("ingresos", "Ingresos", "moneda", meses, ga4.filas, (m) =>
+      serieMensual("ingresos", "Ingresos", "moneda", cubiertos, ga4.filas, (m) =>
         suma(m.map((f) => f.ingresos)),
       ),
     ],
@@ -154,8 +182,9 @@ export function construirTrafico(
   };
 }
 
-/** Series mensuales de sesiones totales y orgánicas. */
-export function evolucionSesiones(ga4: Ga4Snapshot, meses: readonly string[]) {
+/** Series mensuales de sesiones totales y orgánicas (sin los meses sin cobertura). */
+export function evolucionSesiones(ga4: Ga4Snapshot, todosMeses: readonly string[]) {
+  const meses = mesesCubiertos(ga4, todosMeses);
   return [
     serieMensual("sesiones", "Sesiones", "entero", meses, ga4.filas, (m) =>
       suma(m.map((f) => f.sesiones)),
