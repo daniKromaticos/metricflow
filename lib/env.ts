@@ -36,6 +36,10 @@ export const serverEnvSchema = publicEnvSchema.extend({
   // Claude API. Opcional hasta la Fase 5; lib/ai exige su presencia al usarla.
   ANTHROPIC_API_KEY: z.string().startsWith("sk-ant-").optional(),
 
+  // Meta (Marketing API): token del usuario del sistema del Business Manager de la agencia.
+  // Credencial de la agencia, no de un cliente (DECISIONES). Opcional hasta conectar Meta.
+  META_SYSTEM_USER_TOKEN: z.string().min(20, "token de Meta demasiado corto").optional(),
+
   GCP_PROJECT_NUMBER: z.string().regex(/^\d+$/, "debe ser numérico").optional(),
   GCP_WORKLOAD_IDENTITY_POOL_ID: z.string().optional(),
   GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID: z.string().optional(),

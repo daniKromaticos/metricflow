@@ -51,13 +51,15 @@ export const clients = pgTable(
 
 // --- Fuentes de datos por cliente ---
 
-export const dataSourceKind = pgEnum("data_source_kind", ["ga4", "algolia", "demo"]);
+export const dataSourceKind = pgEnum("data_source_kind", ["ga4", "algolia", "demo", "meta_ads"]);
 
 /** Configuración no secreta por tipo de fuente. La key de Algolia va en Vault (`secretId`). */
 export type DataSourceConfig =
   | { kind: "ga4"; propertyId: string }
   | { kind: "algolia"; appId: string; indexName: string; region: "us" | "de" }
-  | { kind: "demo"; escenario: string };
+  | { kind: "demo"; escenario: string }
+  // ID numérico de la cuenta publicitaria, sin "act_". El token es de la agencia (env).
+  | { kind: "meta_ads"; adAccountId: string };
 
 export const dataSources = pgTable(
   "data_sources",
@@ -150,6 +152,69 @@ export const ga4Paginas = pgTable(
       "ga4_paginas_no_negativos",
       sql`${t.views} >= 0 AND ${t.activeUsers} >= 0 AND ${t.engagementSeconds} >= 0`,
     ),
+  ],
+).enableRLS();
+
+// --- Meta Ads (Marketing API, Insights) ---
+
+/** Una fila por cliente × día × campaña (ver lib/contracts/meta-ads.ts). */
+export const metaAdsDaily = pgTable(
+  "meta_ads_daily",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    campaignId: text("campaign_id").notNull(),
+    campaignName: text("campaign_name").notNull(),
+    objective: text("objective").notNull(),
+    spend: numeric("spend", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    impressions: integer("impressions").notNull(),
+    // Alcance de esta fila: NO sumable entre filas (ver contrato).
+    reach: integer("reach").notNull(),
+    linkClicks: integer("link_clicks").notNull(),
+    purchases: doublePrecision("purchases").notNull(),
+    purchaseValue: numeric("purchase_value", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    leads: doublePrecision("leads").notNull(),
+    // Moneda de la cuenta publicitaria al sincronizar (ISO 4217).
+    currency: text("currency").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.date, t.campaignId] }),
+    check(
+      "meta_ads_daily_no_negativos",
+      sql`${t.spend} >= 0 AND ${t.impressions} >= 0 AND ${t.reach} >= 0 AND ${t.linkClicks} >= 0 AND ${t.purchases} >= 0 AND ${t.purchaseValue} >= 0 AND ${t.leads} >= 0`,
+    ),
+    check("meta_ads_daily_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  ],
+).enableRLS();
+
+/**
+ * Alcance exacto por rango (personas únicas), calculado por Meta. Mismo esquema que
+ * ga4_totales: tipo 'historico' (rango completo guardado), 'actual' y 'anterior'.
+ */
+export const metaAdsAlcance = pgTable(
+  "meta_ads_alcance",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    tipo: text("tipo").notNull(),
+    desde: date("desde").notNull(),
+    hasta: date("hasta").notNull(),
+    reach: integer("reach").notNull(),
+    // Zona horaria IANA y moneda de la cuenta al sincronizar.
+    timeZone: text("time_zone").notNull(),
+    currency: text("currency").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.tipo] }),
+    check("meta_ads_alcance_tipo", sql`${t.tipo} IN ('historico', 'actual', 'anterior')`),
+    check("meta_ads_alcance_rango", sql`${t.desde} <= ${t.hasta}`),
+    check("meta_ads_alcance_no_negativo", sql`${t.reach} >= 0`),
+    check("meta_ads_alcance_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
   ],
 ).enableRLS();
 

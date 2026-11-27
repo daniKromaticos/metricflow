@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { PlugZap } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -34,7 +35,16 @@ export function EncabezadoSeccion({
 }
 
 /** Estado vacío: la fuente de la sección no está conectada para este cliente. */
-export function SeccionSinConectar({ titulo, fuente }: { titulo: string; fuente: string }) {
+export function SeccionSinConectar({
+  titulo,
+  fuente,
+  slugCliente,
+}: {
+  titulo: string;
+  fuente: string;
+  /** Si se pasa, enlaza a la pantalla de Conexiones del cliente. */
+  slugCliente?: string;
+}) {
   return (
     <section aria-labelledby="titulo-sin-conectar" className="flex flex-col gap-4">
       <h2 id="titulo-sin-conectar" className="text-xl font-semibold tracking-tight">
@@ -48,6 +58,14 @@ export function SeccionSinConectar({ titulo, fuente }: { titulo: string; fuente:
             {fuente} todavía no está conectada para este cliente, por eso no hay datos que mostrar
             en esta sección.
           </p>
+          {slugCliente ? (
+            <Link
+              href={`/clientes/${slugCliente}/conexiones`}
+              className="text-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              Ir a Conexiones
+            </Link>
+          ) : null}
         </CardContent>
       </Card>
     </section>

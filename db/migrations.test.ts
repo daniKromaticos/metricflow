@@ -79,6 +79,8 @@ describe("seguridad", () => {
         "ga4_daily",
         "ga4_paginas",
         "ga4_totales",
+        "meta_ads_alcance",
+        "meta_ads_daily",
         "reports",
       ].sort(),
     );

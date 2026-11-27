@@ -9,6 +9,7 @@ import { calcularPeriodo, sumarDias, ultimosMeses } from "@/lib/rules/periodos";
 import { construirTablero } from "@/lib/rules/tablero";
 import { crearFuenteDemo } from "@/lib/sources/demo";
 import { leerSnapshotGa4 } from "@/lib/sources/ga4-lectura";
+import { leerSnapshotMetaAds } from "@/lib/sources/meta-ads-lectura";
 
 /**
  * Rango que necesita el tablero: los 12 meses de las series (mes en curso incluido) y,
@@ -58,7 +59,7 @@ export async function tableroDesdeDemo(entrada: {
  * requireUser() → cliente por slug → fuentes conectadas → snapshots → construirTablero().
  * Devuelve null si el cliente no existe o está archivado (la página responde notFound()).
  *
- * Fuente `demo` → todo de ejemplo. Si no, GA4 real desde la BD (T-12b); Search Console,
+ * Fuente `demo` → todo de ejemplo. Si no, GA4 y Meta Ads reales desde la BD; Search Console,
  * Trends y GEO se integran en T-13/T-14/T-15; hasta
  * entonces un cliente real muestra sus secciones como "sin conectar".
  * Con cacheComponents: llamarlo dentro de un <Suspense>.
@@ -85,25 +86,42 @@ export async function obtenerTableroCliente(slug: string): Promise<TableroClient
     return tableroDesdeDemo({ cliente: datosCliente, escenario: demo.config.escenario, ahora });
   }
 
-  // GA4 real desde la BD (ga4_daily + ga4_totales + ga4_paginas). Sin sincronizar → null.
-  const ga4 = await leerSnapshotGa4({ clientId: cliente.id, baseDeDatos: db() });
+  // Fuentes reales desde la BD. Sin sincronizar → null.
+  const [ga4, metaAds] = await Promise.all([
+    leerSnapshotGa4({ clientId: cliente.id, baseDeDatos: db() }),
+    leerSnapshotMetaAds({ clientId: cliente.id, baseDeDatos: db() }),
+  ]);
 
-  // El periodo del tablero se calcula en el momento de la última sincronización, no ahora:
-  // así coincide con los usuarios exactos guardados (actual/anterior) y con las páginas, y
-  // el tablero muestra "datos a fecha de la sync" en vez de mezclar periodos (DECISIONES).
-  // Mientras GA4 sea la única fuente real, no hay otra fuente a la que afecte.
   return construirTablero({
     cliente: datosCliente,
-    ahora: ga4 ? new Date(ga4.snapshot.obtenidoEn) : ahora,
-    snapshots: ga4 ? { ga4: ga4.snapshot } : {},
+    ahora: momentoDelTablero([ga4?.snapshot.obtenidoEn, metaAds?.snapshot.obtenidoEn], ahora),
+    snapshots: {
+      ...(ga4 ? { ga4: ga4.snapshot } : {}),
+      ...(metaAds ? { metaAds: metaAds.snapshot } : {}),
+    },
     actualizacion: {
       gsc: null,
       ga4: ga4 ? (ga4.ultimaSincronizacion?.toISOString() ?? ga4.snapshot.obtenidoEn) : null,
       trends: null,
       geo: null,
+      metaAds: metaAds
+        ? (metaAds.ultimaSincronizacion?.toISOString() ?? metaAds.snapshot.obtenidoEn)
+        : null,
     },
     esDemo: false,
   });
+}
+
+/**
+ * Momento con el que se calcula el periodo del tablero: la sincronización MÁS ANTIGUA de las
+ * fuentes reales (o `ahora` si no hay ninguna). Así el periodo coincide con los totales
+ * exactos guardados en cada sync (usuarios de GA4, alcance de Meta) y ninguna fuente aparece
+ * con días sin sincronizar. Si las fuentes se sincronizaron en días distintos, la más
+ * reciente cae en la estimación de sus totales no sumables (DECISIONES).
+ */
+export function momentoDelTablero(sincronizaciones: (string | undefined)[], ahora: Date): Date {
+  const fechas = sincronizaciones.filter((s): s is string => s !== undefined).sort();
+  return fechas.length > 0 ? new Date(fechas[0]!) : ahora;
 }
 
 /** Clientes activos, por nombre (para /clientes y el selector). */

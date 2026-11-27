@@ -43,6 +43,13 @@
       "when": 1795793274765,
       "tag": "0005_ga4_ingresos_negativos",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795795474230,
+      "tag": "0006_meta_ads",
+      "breakpoints": true
     }
   ]
 }

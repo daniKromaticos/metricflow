@@ -2,9 +2,13 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { FormularioGa4 } from "@/components/conexiones/formulario-ga4";
 import { TarjetaGa4, TarjetaGa4Cargando } from "@/components/conexiones/tarjeta-ga4";
+import { FormularioMetaAds } from "@/components/conexiones/formulario-meta-ads";
+import { TarjetaMetaAds, TarjetaMetaAdsCargando } from "@/components/conexiones/tarjeta-meta-ads";
 import { requireUser } from "@/lib/dal";
 import { listarPropiedadesGa4 } from "@/lib/sources/acciones-ga4";
+import { listarCuentasMetaAds } from "@/lib/sources/acciones-meta-ads";
 import { obtenerConexionGa4PorSlug } from "@/lib/sources/ga4-conexion";
+import { obtenerConexionMetaAdsPorSlug } from "@/lib/sources/meta-ads-conexion";
 
 export const metadata = { title: "Conexiones · MetricFlow" };
 
@@ -16,17 +20,21 @@ export default function PaginaConexiones({ params }: PageProps<"/clientes/[slug]
           Conexiones
         </h2>
         <p className="text-sm text-muted-foreground">
-          Fuentes de datos de este cliente. Elige la propiedad y sincroniza cuando haga falta.
+          Fuentes de datos de este cliente. Elige la propiedad o cuenta y sincroniza cuando haga
+          falta.
         </p>
       </div>
       <Suspense fallback={<TarjetaGa4Cargando />}>
-        <Contenido params={params} />
+        <ContenidoGa4 params={params} />
+      </Suspense>
+      <Suspense fallback={<TarjetaMetaAdsCargando />}>
+        <ContenidoMetaAds params={params} />
       </Suspense>
     </section>
   );
 }
 
-async function Contenido({ params }: { params: Promise<{ slug: string }> }) {
+async function ContenidoGa4({ params }: { params: Promise<{ slug: string }> }) {
   await requireUser();
   const { slug } = await params;
   const [datos, respuesta] = await Promise.all([
@@ -50,5 +58,32 @@ async function Contenido({ params }: { params: Promise<{ slug: string }> }) {
         errorPropiedades={respuesta.ok ? null : respuesta.mensaje}
       />
     </TarjetaGa4>
+  );
+}
+
+async function ContenidoMetaAds({ params }: { params: Promise<{ slug: string }> }) {
+  await requireUser();
+  const { slug } = await params;
+  // Las dos consultas son independientes: se lanzan a la vez.
+  const [datos, respuesta] = await Promise.all([
+    obtenerConexionMetaAdsPorSlug(slug),
+    listarCuentasMetaAds(),
+  ]);
+  if (!datos) notFound();
+
+  const cuentas = respuesta.ok ? respuesta.cuentas : null;
+  const nombreCuenta = cuentas?.find((c) => c.id === datos.conexion?.cuentaId)?.nombre ?? null;
+
+  return (
+    <TarjetaMetaAds conexion={datos.conexion} nombreCuenta={nombreCuenta} ahora={new Date()}>
+      <FormularioMetaAds
+        clientId={datos.cliente.id}
+        cuentaActual={datos.conexion?.cuentaId ?? null}
+        habilitada={datos.conexion?.habilitada ?? false}
+        diasGuardados={datos.conexion?.diasGuardados ?? 0}
+        cuentas={cuentas}
+        errorCuentas={respuesta.ok ? null : respuesta.mensaje}
+      />
+    </TarjetaMetaAds>
   );
 }

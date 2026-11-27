@@ -1,0 +1,319 @@
+import { join } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as schema from "@/db/schema";
+import type { FuenteMetaAds, MetaAdsConsulta, MetaAdsFilaDiaria } from "@/lib/contracts";
+import { ErrorMetaAds } from "./meta-ads-errores";
+import type { FuenteMetaAdsExtendida } from "./meta-ads";
+import { datosParaLog, hoyEnZona, sincronizarMetaAds } from "./meta-ads-sync";
+
+const pg = new PGlite();
+const baseDeDatos = drizzle(pg, { schema });
+
+beforeAll(async () => {
+  await pg.exec(`
+    CREATE ROLE anon NOLOGIN;
+    CREATE ROLE authenticated NOLOGIN;
+    CREATE SCHEMA vault;
+    CREATE TABLE vault.secrets (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), secret text NOT NULL);
+  `);
+  await migrate(baseDeDatos, { migrationsFolder: join(__dirname, "../../db/migrations") });
+});
+afterAll(async () => {
+  await pg.close();
+});
+
+let contador = 0;
+async function nuevoCliente(conMeta = true) {
+  const slug = `meta-${++contador}`;
+  const [cliente] = await baseDeDatos
+    .insert(schema.clients)
+    .values({ name: slug, slug })
+    .returning();
+  if (conMeta) {
+    await baseDeDatos.insert(schema.dataSources).values({
+      clientId: cliente!.id,
+      kind: "meta_ads",
+      config: { kind: "meta_ads", adAccountId: "1234567890" },
+    });
+  }
+  return cliente!.id;
+}
+
+const fila = (fecha: string, campanaId = "111", gasto = 10): MetaAdsFilaDiaria => ({
+  fecha,
+  campanaId,
+  campana: "Campaña",
+  objetivo: "OUTCOME_SALES",
+  gasto,
+  impresiones: 1000,
+  alcance: 800,
+  clicsEnlace: 20,
+  compras: 1,
+  valorCompras: 50,
+  leads: 0,
+});
+
+/** Fuente falsa: devuelve las filas dadas que caen en el rango y un alcance por rango pedido. */
+function fuenteFalsa(
+  filas: MetaAdsFilaDiaria[] | Error,
+  alAcabar?: () => Promise<void>,
+  zona?: string,
+) {
+  const consultas: MetaAdsConsulta[] = [];
+  const fuente: FuenteMetaAds & { obtenerCuenta?: FuenteMetaAdsExtendida["obtenerCuenta"] } = {
+    ...(zona ? { obtenerCuenta: async () => ({ moneda: "USD", zonaHoraria: zona }) } : {}),
+    listarCuentas: async () => [],
+    obtenerDiario: async (c) => {
+      consultas.push(c);
+      if (filas instanceof Error) throw filas;
+      const snapshot = {
+        cuentaId: c.cuentaId,
+        moneda: "EUR",
+        zonaHoraria: "Europe/Madrid",
+        desde: c.desde,
+        hasta: c.hasta,
+        filas: filas.filter((f) => f.fecha >= c.desde && f.fecha <= c.hasta),
+        alcancePorRango: [{ desde: c.desde, hasta: c.hasta }, ...c.rangosAlcance].map((r, i) => ({
+          ...r,
+          alcance: 1000 + i,
+        })),
+        obtenidoEn: new Date().toISOString(),
+      };
+      await alAcabar?.();
+      return snapshot;
+    },
+  };
+  return { fuente, consultas };
+}
+
+const filasDe = (clientId: string) =>
+  baseDeDatos.select().from(schema.metaAdsDaily).where(eq(schema.metaAdsDaily.clientId, clientId));
+const alcanceDe = (clientId: string) =>
+  baseDeDatos
+    .select()
+    .from(schema.metaAdsAlcance)
+    .where(eq(schema.metaAdsAlcance.clientId, clientId));
+const fuenteDe = async (clientId: string) =>
+  (
+    await baseDeDatos
+      .select()
+      .from(schema.dataSources)
+      .where(
+        and(eq(schema.dataSources.clientId, clientId), eq(schema.dataSources.kind, "meta_ads")),
+      )
+  )[0]!;
+
+const AHORA = new Date("2026-11-26T10:00:00Z");
+const DESPUES = new Date("2026-11-27T08:00:00Z");
+
+describe("sincronizarMetaAds", () => {
+  it("primera sincronización: rellena el histórico y guarda las 3 filas de alcance", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente, consultas } = fuenteFalsa([fila("2026-11-25"), fila("2026-11-26")]);
+
+    const r = await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA });
+
+    expect(r).toEqual({ desde: "2025-12-01", hasta: "2026-11-26", filas: 2 });
+    expect(consultas[0]).toMatchObject({ cuentaId: "1234567890", desde: "2025-12-01" });
+    expect(await filasDe(clientId)).toHaveLength(2);
+
+    const alcances = await alcanceDe(clientId);
+    expect(alcances.map((a) => a.tipo).sort()).toEqual(["actual", "anterior", "historico"]);
+    const historico = alcances.find((a) => a.tipo === "historico")!;
+    expect(historico).toMatchObject({
+      desde: "2025-12-01",
+      hasta: "2026-11-26",
+      timeZone: "Europe/Madrid",
+      currency: "EUR",
+    });
+    expect(historico.syncedAt.toISOString()).toBe(AHORA.toISOString());
+    expect(alcances.find((a) => a.tipo === "actual")).toMatchObject({
+      desde: "2026-10-29",
+      hasta: "2026-11-25",
+    });
+
+    const origen = await fuenteDe(clientId);
+    expect(origen.lastSyncedAt?.toISOString()).toBe(AHORA.toISOString());
+    expect(origen.lastSyncError).toBeNull();
+  });
+
+  it("incremental: solapa 28 días antes de la última sync y reemplaza solo ese rango", async () => {
+    const clientId = await nuevoCliente();
+    const todas = [fila("2026-10-20", "111", 10), fila("2026-11-25", "111", 10)];
+    await sincronizarMetaAds({
+      clientId,
+      fuente: fuenteFalsa(todas).fuente,
+      baseDeDatos,
+      ahora: AHORA,
+    });
+
+    // 2026-10-29 = AHORA - 28 días: la fila del 20/10 queda fuera del solape y no se toca.
+    const nuevas = [
+      fila("2026-10-20", "111", 999),
+      fila("2026-11-25", "111", 77),
+      fila("2026-11-27"),
+    ];
+    const { fuente, consultas } = fuenteFalsa(nuevas);
+    const r = await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: DESPUES });
+
+    expect(r.desde).toBe("2026-10-29");
+    expect(consultas[0]).toMatchObject({ desde: "2026-10-29", hasta: "2026-11-27" });
+    // El histórico sigue pidiéndose completo para el alcance.
+    expect(consultas[0]!.rangosAlcance[0]).toEqual({ desde: "2025-12-01", hasta: "2026-11-27" });
+    const filas = await filasDe(clientId);
+    expect(filas).toHaveLength(3);
+    expect(filas.find((f) => f.date === "2026-10-20")?.spend).toBe(10);
+    expect(filas.find((f) => f.date === "2026-11-25")?.spend).toBe(77);
+  });
+
+  it("ventana móvil: borra filas anteriores al inicio del histórico", async () => {
+    const clientId = await nuevoCliente();
+    await baseDeDatos.insert(schema.metaAdsDaily).values({
+      clientId,
+      date: "2025-01-05",
+      campaignId: "111",
+      campaignName: "Vieja",
+      objective: "",
+      spend: 1,
+      impressions: 1,
+      reach: 1,
+      linkClicks: 1,
+      purchases: 0,
+      purchaseValue: 0,
+      leads: 0,
+      currency: "EUR",
+    });
+    await sincronizarMetaAds({
+      clientId,
+      fuente: fuenteFalsa([fila("2026-11-25")]).fuente,
+      baseDeDatos,
+      ahora: AHORA,
+    });
+    expect((await filasDe(clientId)).map((f) => f.date)).toEqual(["2026-11-25"]);
+  });
+
+  it("sin fuente activa: error y nada escrito", async () => {
+    const clientId = await nuevoCliente(false);
+    await expect(
+      sincronizarMetaAds({ clientId, fuente: fuenteFalsa([]).fuente, baseDeDatos, ahora: AHORA }),
+    ).rejects.toBeInstanceOf(ErrorMetaAds);
+  });
+
+  it("si Meta falla: guarda lastSyncError, no escribe datos y relanza", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente } = fuenteFalsa(
+      new ErrorMetaAds("Se alcanzó el límite de llamadas de la API de Meta.", "limite"),
+    );
+    await expect(
+      sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA }),
+    ).rejects.toMatchObject({ tipo: "limite" });
+    expect((await fuenteDe(clientId)).lastSyncError).toContain("límite de llamadas");
+    expect(await filasDe(clientId)).toHaveLength(0);
+    expect(await alcanceDe(clientId)).toHaveLength(0);
+  });
+
+  it("error no tipado: mensaje genérico, sin filtrar el original", async () => {
+    const clientId = await nuevoCliente();
+    await expect(
+      sincronizarMetaAds({
+        clientId,
+        fuente: fuenteFalsa(new Error("SELECT secreto FROM x")).fuente,
+        baseDeDatos,
+        ahora: AHORA,
+      }),
+    ).rejects.toBeInstanceOf(ErrorMetaAds);
+    expect((await fuenteDe(clientId)).lastSyncError).not.toContain("secreto");
+  });
+
+  it("aborta sin escribir si la cuenta cambió durante la sync y no pisa el error de la nueva", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente } = fuenteFalsa([fila("2026-11-25")], async () => {
+      await baseDeDatos
+        .update(schema.dataSources)
+        .set({ config: { kind: "meta_ads", adAccountId: "999" } })
+        .where(eq(schema.dataSources.clientId, clientId));
+    });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(
+      sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA }),
+    ).rejects.toThrowError(/cambió durante la sincronización/);
+    errorSpy.mockRestore();
+    expect(await filasDe(clientId)).toHaveLength(0);
+    expect((await fuenteDe(clientId)).lastSyncError).toBeNull();
+  });
+
+  it("omite la sync vieja si otra más reciente ya escribió", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarMetaAds({
+      clientId,
+      fuente: fuenteFalsa([fila("2026-11-26", "111", 5)]).fuente,
+      baseDeDatos,
+      ahora: DESPUES,
+    });
+    const r = await sincronizarMetaAds({
+      clientId,
+      fuente: fuenteFalsa([fila("2026-11-26", "111", 1)]).fuente,
+      baseDeDatos,
+      ahora: AHORA,
+    });
+    expect(r.omitida).toBe(true);
+    expect((await filasDe(clientId))[0]?.spend).toBe(5);
+  });
+});
+
+describe("hoy en la zona de la cuenta", () => {
+  it("cuenta America/Caracas a las 02:00 UTC: hasta es el día local, no el de UTC", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente, consultas } = fuenteFalsa([], undefined, "America/Caracas");
+    const ahora = new Date("2026-11-28T02:00:00Z");
+
+    const r = await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora });
+
+    expect(r.hasta).toBe("2026-11-27");
+    expect(consultas[0]!.hasta).toBe("2026-11-27");
+    for (const rango of consultas[0]!.rangosAlcance) expect(rango.hasta <= "2026-11-27").toBe(true);
+    const alcances = await alcanceDe(clientId);
+    expect(alcances.find((a) => a.tipo === "historico")?.hasta).toBe("2026-11-27");
+    for (const a of alcances) expect(a.hasta <= "2026-11-27").toBe(true);
+  });
+
+  it("zona por delante de UTC: hasta es el día local siguiente", () => {
+    expect(hoyEnZona(new Date("2026-11-27T20:00:00Z"), "Pacific/Auckland")).toBe("2026-11-28");
+    expect(hoyEnZona(new Date("2026-11-28T02:00:00Z"), "America/Caracas")).toBe("2026-11-27");
+  });
+
+  it("zona inválida: cae a UTC", () => {
+    expect(hoyEnZona(new Date("2026-11-28T02:00:00Z"), "No/Existe")).toBe("2026-11-28");
+  });
+});
+
+describe("datosParaLog", () => {
+  it("registra code y constraint (también de cause) sin el mensaje", () => {
+    const pgError = Object.assign(new Error("duplicate key value (secreto)"), {
+      code: "23505",
+      constraint: "meta_ads_daily_pkey",
+    });
+    const envuelto = Object.assign(new Error("Failed query: insert ... params: secreto"), {
+      cause: pgError,
+    });
+    expect(datosParaLog(envuelto)).toEqual({
+      name: "Error",
+      code: "23505",
+      constraint: "meta_ads_daily_pkey",
+      message: undefined,
+    });
+    expect(datosParaLog(pgError)).toMatchObject({
+      code: "23505",
+      constraint: "meta_ads_daily_pkey",
+    });
+    expect(JSON.stringify(datosParaLog(envuelto))).not.toContain("secreto");
+  });
+
+  it("de un ErrorMetaAds sí incluye el mensaje", () => {
+    expect(datosParaLog(new ErrorMetaAds("Hola", "red")).message).toBe("Hola");
+  });
+});

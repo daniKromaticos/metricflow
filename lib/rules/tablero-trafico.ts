@@ -1,5 +1,5 @@
 import type { Ga4FilaDiaria, Ga4Snapshot, PeriodoComparado, TableroCliente } from "@/lib/contracts";
-import { crearKpi, dividir, porDescYTexto, serieMensual, suma } from "./kpi";
+import { crearKpi, dividir, estimarNoSumable, porDescYTexto, serieMensual, suma } from "./kpi";
 import { enRango } from "./periodos";
 
 export type SeccionTraficoCalculada = NonNullable<TableroCliente["trafico"]>;
@@ -24,11 +24,9 @@ export function filasEnRango(
  *    pedido, se usa (`usuariosActivos`, o `usuariosOrganicos` si `soloOrganico`): exacto.
  * 2. Si el rango coincide con el del snapshot y no se filtra por canal, se usa
  *    `usuariosActivosTotales` (exacto).
- * 3. Si no, se ESTIMA repartiendo `usuariosActivosTotales` en proporción a las sesiones del
- *    rango sobre las del snapshot, limitado por la suma diaria de usuarios activos (cota
- *    superior real). Sumar usuarios diarios sobrestimaría porque un usuario recurrente cuenta
- *    cada día; la estimación proporcional es menos sesgada y estable. Consecuencia: la
- *    variación de usuarios sigue de cerca la de sesiones.
+ * 3. Si no, se ESTIMA con `estimarNoSumable`: la entrada de `usuariosPorRango` que más solape
+ *    con el rango, escalada por sesiones y acotada por la suma diaria de usuarios activos. Sin
+ *    solape: `usuariosActivosTotales` repartido por cuota de sesiones del snapshot.
  */
 export function usuariosEnRango(
   ga4: Ga4Snapshot,
@@ -42,12 +40,27 @@ export function usuariosEnRango(
   if (!soloOrganico && desde === ga4.desde && hasta === ga4.hasta) {
     return ga4.usuariosActivosTotales;
   }
-  const sesionesSnapshot = suma(ga4.filas.map((f) => f.sesiones));
-  const sesionesRango = suma(filas.map((f) => f.sesiones));
-  const estimado = Math.round(
-    ga4.usuariosActivosTotales * dividir(sesionesRango, sesionesSnapshot),
+  const cota = suma(filas.map((f) => f.usuariosActivos));
+  const sesiones = (d: string, h: string) =>
+    suma(filasEnRango(ga4, d, h, soloOrganico).map((f) => f.sesiones));
+  return estimarNoSumable(
+    desde,
+    hasta,
+    (ga4.usuariosPorRango ?? []).map((r) => ({
+      desde: r.desde,
+      hasta: r.hasta,
+      valor: soloOrganico ? r.usuariosOrganicos : r.usuariosActivos,
+    })),
+    sesiones,
+    cota,
+    () => {
+      const estimado = Math.round(
+        ga4.usuariosActivosTotales *
+          dividir(suma(filas.map((f) => f.sesiones)), suma(ga4.filas.map((f) => f.sesiones))),
+      );
+      return Math.min(estimado, cota);
+    },
   );
-  return Math.min(estimado, suma(filas.map((f) => f.usuariosActivos)));
 }
 
 /**

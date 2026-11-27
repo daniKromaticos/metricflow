@@ -10,6 +10,7 @@ const SECCIONES = [
   { ruta: "/trafico", nombre: "Tráfico web" },
   { ruta: "/tendencias", nombre: "Tendencias" },
   { ruta: "/geo", nombre: "GEO" },
+  { ruta: "/anuncios", nombre: "Anuncios" },
   { ruta: "/conexiones", nombre: "Conexiones" },
 ] as const;
 

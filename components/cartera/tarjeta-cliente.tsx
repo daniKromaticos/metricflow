@@ -12,6 +12,7 @@ const FUENTES = [
   { clave: "ga4", nombre: "Analytics" },
   { clave: "trends", nombre: "Trends" },
   { clave: "geo", nombre: "GEO" },
+  { clave: "metaAds", nombre: "Meta Ads" },
 ] as const;
 
 /**
@@ -21,14 +22,14 @@ const FUENTES = [
  */
 export function TarjetaCliente({ tablero }: { tablero: TableroCliente }) {
   const { cliente, resumen, actualizacion, periodo, esDemo } = tablero;
-  const conectadas = FUENTES.filter((f) => actualizacion[f.clave] !== null);
+  const conectadas = FUENTES.filter((f) => actualizacion[f.clave] != null);
   const k = resumen.kpis;
   const serie =
     conectadas.length === 0
       ? null
       : (resumen.evolucion.find((s) => s.clave === "clics") ?? resumen.evolucion[0] ?? null);
   const ultima = conectadas
-    .map((f) => actualizacion[f.clave]!)
+    .map((f) => actualizacion[f.clave] as string)
     .sort()
     .at(-1);
 
@@ -76,7 +77,7 @@ export function TarjetaCliente({ tablero }: { tablero: TableroCliente }) {
       <div className="mt-auto flex items-center justify-between gap-3 border-t pt-3">
         <ul className="flex flex-wrap gap-x-3 gap-y-1" aria-label="Fuentes">
           {FUENTES.map((f) => {
-            const activa = actualizacion[f.clave] !== null;
+            const activa = actualizacion[f.clave] != null;
             return (
               <li
                 key={f.clave}
@@ -117,10 +118,26 @@ function Indicador({ kpi }: { kpi: Kpi }) {
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="truncate text-xs text-muted-foreground">{kpi.etiqueta}</dt>
       <dd className="flex flex-wrap items-baseline gap-x-2">
-        <span className="text-lg font-semibold tracking-tight tabular-nums">
-          {formatearValor(kpi.valor, kpi.formato)}
-        </span>
-        <Variacion variacion={kpi.variacion} mejorSiBaja={kpi.mejorSiBaja} className="text-xs" />
+        {kpi.sinDato ? (
+          <span
+            className="text-lg font-semibold tracking-tight"
+            title="Sin datos suficientes para calcularlo"
+            aria-label="Sin datos suficientes para calcularlo"
+          >
+            —
+          </span>
+        ) : (
+          <>
+            <span className="text-lg font-semibold tracking-tight tabular-nums">
+              {formatearValor(kpi.valor, kpi.formato)}
+            </span>
+            <Variacion
+              variacion={kpi.variacion}
+              mejorSiBaja={kpi.mejorSiBaja}
+              className="text-xs"
+            />
+          </>
+        )}
       </dd>
     </div>
   );

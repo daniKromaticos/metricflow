@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TableroCliente } from "@/lib/contracts";
 import { calcularPeriodo } from "@/lib/rules/periodos";
-import { rangoDelTablero, tableroDesdeDemo } from "./tablero";
+import { momentoDelTablero, rangoDelTablero, tableroDesdeDemo } from "./tablero";
 
 const ahora = new Date("2026-11-26T12:00:00Z");
 
@@ -39,4 +39,21 @@ describe("tableroDesdeDemo", () => {
     const [a, b] = await Promise.all([tableroDesdeDemo(entrada), tableroDesdeDemo(entrada)]);
     expect(a).toEqual(b);
   }, 20_000);
+});
+
+describe("momentoDelTablero", () => {
+  const ahora = new Date("2026-11-27T12:00:00Z");
+
+  it("sin fuentes reales usa ahora", () => {
+    expect(momentoDelTablero([undefined, undefined], ahora)).toEqual(ahora);
+  });
+
+  it("usa la sincronización más antigua de las fuentes", () => {
+    expect(
+      momentoDelTablero(["2026-11-27T09:00:00.000Z", "2026-11-25T18:30:00.000Z"], ahora),
+    ).toEqual(new Date("2026-11-25T18:30:00.000Z"));
+    expect(momentoDelTablero([undefined, "2026-11-26T10:00:00.000Z"], ahora)).toEqual(
+      new Date("2026-11-26T10:00:00.000Z"),
+    );
+  });
 });
