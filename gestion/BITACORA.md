@@ -31,3 +31,4 @@ Formato: `AAAA-MM-DD · T-xx · agente · qué se hizo`
 - 2026-11-27 · T-70 · orquestador · Caché 'use cache' del tablero completo por cliente (recorte por usuario fuera de la caché, updateTag al sincronizar/conectar), staleTimes.dynamic 30 s, cartera en un solo Suspense, scrollbar-gutter estable.
 - 2026-11-27 · T-70, T-71, T-72 · orquestador · Rama feat/administracion, commits 7029d27 y 4ace9ee, PR #11 contra feat/meta-ads (apilado).
 - 2026-11-27 · T-70 · orquestador · Quitado 'use cache' del tablero (consultas colgadas en ClientRead → 57014) y staleTimes; refresh() en las Server Actions que cambian datos; reintento de la lectura del DAL ante errores de conexión; suppressHydrationWarning en html/body por extensiones del navegador.
+- 2026-11-28 · — · orquestador · feat/branding (PR #12 sobre #11): 0b1c8ed marca, logos, migración 0008, pooler, reintento DAL; ae098c9 última conexión, navbar, menú de cuenta.
