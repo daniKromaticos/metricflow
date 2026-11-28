@@ -11,7 +11,7 @@ import { esquemaEnlace } from "@/lib/auth/formularios";
  */
 export default function PaginaConfirmar({ searchParams }: PageProps<"/confirmar">) {
   return (
-    <TarjetaAuth descripcion="Confirma para continuar">
+    <TarjetaAuth titulo="Confirma tu acceso" descripcion="Confirma para continuar">
       <Suspense fallback={<FormularioCargando />}>
         <ContenidoConfirmar searchParams={searchParams} />
       </Suspense>

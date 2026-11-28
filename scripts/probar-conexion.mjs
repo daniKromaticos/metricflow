@@ -47,7 +47,13 @@ for (const nombre of requeridas) {
 async function probarBase(nombre, url, extra) {
   console.log(`\n${nombre} → ${destino(url)}`);
   if (!url) return mal("sin URL, se omite");
-  const sql = postgres(url, { prepare: false, max: 1, connect_timeout: 10, idle_timeout: 1 });
+  const sql = postgres(url, {
+    prepare: false,
+    max: 1,
+    max_pipeline: 1,
+    connect_timeout: 10,
+    idle_timeout: 1,
+  });
   try {
     const [r] = await sql`SELECT current_user AS usuario, split_part(version(), ' ', 2) AS version`;
     ok(`conecta como "${r.usuario}" (Postgres ${r.version})`);

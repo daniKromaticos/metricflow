@@ -14,6 +14,23 @@ export function TarjetaKpi({
   moneda?: string;
 }) {
   const rangoAnterior = formatearRango(periodo.anteriorDesde, periodo.anteriorHasta);
+  const textoSinDato = "Sin datos suficientes para calcularlo";
+  if (kpi.sinDato) {
+    return (
+      <Card size="sm">
+        <CardContent className="flex flex-col gap-1.5">
+          <p className="text-sm text-muted-foreground">{kpi.etiqueta}</p>
+          <p
+            className="text-2xl font-semibold tracking-tight"
+            title={textoSinDato}
+            aria-label={textoSinDato}
+          >
+            —
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
   return (
     <Card size="sm">
       <CardContent className="flex flex-col gap-1.5">

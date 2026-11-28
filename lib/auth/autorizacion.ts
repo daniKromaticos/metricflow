@@ -2,6 +2,8 @@
  * Lógica pura de autorización (sin Next ni Supabase): la usan lib/dal.ts y las acciones de auth.
  */
 
+import { SECCIONES_TABLERO, type SeccionTablero, UsuarioAcceso } from "@/lib/contracts/acceso";
+
 /** Claims del JWT de Supabase que nos importan. Solo `app_metadata` (no editable por el usuario). */
 export type ClaimsSesion = {
   sub?: string;
@@ -11,24 +13,25 @@ export type ClaimsSesion = {
   amr?: ({ method?: string; timestamp?: number } | string)[];
 };
 
-export type Usuario = { id: string; email: string };
+/** Usuario autorizado: rol, workspace y secciones (lib/contracts/acceso.ts). */
+export type Usuario = UsuarioAcceso;
 
 export type ResultadoSesion =
   { estado: "ok"; usuario: Usuario } | { estado: "sin-sesion" } | { estado: "no-autorizado" };
 
+/** Identidad verificada del JWT, antes de mirar permisos. */
+export type Identidad = { id: string; email: string };
+
+export type ResultadoIdentidad =
+  { estado: "ok"; identidad: Identidad } | { estado: "sin-sesion" } | { estado: "no-autorizado" };
+
 /**
- * Decide si una sesión entra. Exige:
+ * Primera barrera: ¿es una sesión válida de una cuenta SOLO de email?
  * 1. JWT con `sub` y `email`.
  * 2. Cuenta SOLO de email (Supabase Auth con contraseña). Si algún día alguien activara un
  *    proveedor OAuth en Supabase, una identidad vinculada no basta para entrar.
- * 3. Email en la allowlist (comparación en minúsculas; ALLOWED_EMAILS ya viene normalizada).
- *    Las cuentas solo se crean por invitación (registro público desactivado): la allowlist
- *    es la segunda barrera.
  */
-export function evaluarSesion(
-  claims: ClaimsSesion | null | undefined,
-  allowlist: readonly string[],
-): ResultadoSesion {
+export function evaluarIdentidad(claims: ClaimsSesion | null | undefined): ResultadoIdentidad {
   if (!claims?.sub) return { estado: "sin-sesion" };
 
   const email = claims.email?.trim().toLowerCase();
@@ -38,8 +41,97 @@ export function evaluarSesion(
     proveedores.length > 0 &&
     proveedores.every((p) => p === "email");
 
-  if (!email || !soloEmail || !allowlist.includes(email)) return { estado: "no-autorizado" };
-  return { estado: "ok", usuario: { id: claims.sub, email } };
+  if (!email || !soloEmail) return { estado: "no-autorizado" };
+  return { estado: "ok", identidad: { id: claims.sub, email } };
+}
+
+/** Fila de la tabla `usuarios` que necesita la autorización. */
+export type FilaUsuario = {
+  id: string;
+  email: string;
+  rol: "admin" | "equipo" | "cliente";
+  clientId: string | null;
+  secciones: string[];
+  activo: boolean;
+};
+
+/**
+ * Segunda barrera: ¿qué puede hacer esta identidad?
+ * - Email en ALLOWED_EMAILS → admin de arranque, tenga o no fila (evita quedarse fuera).
+ * - Si no: fila de `usuarios` con el MISMO id y email, activa y coherente con su rol.
+ *   Cualquier incoherencia (cliente sin workspace o sin secciones válidas) → sin acceso.
+ * Las cuentas solo se crean por invitación (registro público desactivado).
+ */
+export function resolverAcceso(
+  identidad: Identidad,
+  fila: FilaUsuario | null,
+  allowlist: readonly string[],
+): Usuario | null {
+  if (allowlist.includes(identidad.email)) {
+    return {
+      id: identidad.id,
+      email: identidad.email,
+      rol: "admin",
+      clienteId: null,
+      secciones: [...SECCIONES_TABLERO],
+    };
+  }
+  if (!fila || !fila.activo || fila.id !== identidad.id || fila.email !== identidad.email) {
+    return null;
+  }
+  const candidato =
+    fila.rol === "cliente"
+      ? {
+          id: fila.id,
+          email: fila.email,
+          rol: fila.rol,
+          clienteId: fila.clientId,
+          secciones: fila.secciones,
+        }
+      : {
+          id: fila.id,
+          email: fila.email,
+          rol: fila.rol,
+          clienteId: null,
+          secciones: [...SECCIONES_TABLERO],
+        };
+  const validado = UsuarioAcceso.safeParse(candidato);
+  return validado.success ? validado.data : null;
+}
+
+/**
+ * Identidad + acceso en un paso (lo usa lib/dal.ts y las acciones de login).
+ * `emailConfirmado` sale de auth.users.email_confirmed_at (NO del JWT: su user_metadata lo
+ * edita el propio usuario). Defensa en profundidad: aunque alguien reabriera el registro
+ * público en Supabase, una cuenta sin email confirmado no entra, ni siquiera con un email
+ * de ALLOWED_EMAILS que no controla.
+ */
+export function evaluarSesion(
+  claims: ClaimsSesion | null | undefined,
+  fila: FilaUsuario | null,
+  allowlist: readonly string[],
+  emailConfirmado = false,
+): ResultadoSesion {
+  const resultado = evaluarIdentidad(claims);
+  if (resultado.estado !== "ok") return resultado;
+  if (!emailConfirmado) return { estado: "no-autorizado" };
+  const usuario = resolverAcceso(resultado.identidad, fila, allowlist);
+  return usuario ? { estado: "ok", usuario } : { estado: "no-autorizado" };
+}
+
+/** ¿Es del equipo de la agencia (admin o equipo)? */
+export function esAgencia(usuario: Usuario): boolean {
+  return usuario.rol === "admin" || usuario.rol === "equipo";
+}
+
+/** ¿Puede ver el workspace de este cliente? La agencia ve todos; un cliente, solo el suyo. */
+export function puedeVerCliente(usuario: Usuario, clientId: string): boolean {
+  return esAgencia(usuario) || usuario.clienteId === clientId;
+}
+
+/** ¿Puede ver esta sección del tablero? */
+export function puedeVerSeccion(usuario: Usuario, seccion: SeccionTablero): boolean {
+  return esAgencia(usuario) || usuario.secciones.includes(seccion);
 }
 
 /** Ventana en la que una sesión creada desde un enlace de correo puede fijar la contraseña. */

@@ -2,7 +2,8 @@
 
 import { z } from "zod";
 import { db } from "@/db";
-import { requireUser } from "@/lib/dal";
+import { refresh } from "next/cache";
+import { requireAgencia } from "@/lib/dal";
 import { crearFuenteGa4 } from "./ga4";
 import { ErrorGa4 } from "./ga4-errores";
 import { datosParaLog, type ResultadoSincronizacion, sincronizarGa4 } from "./ga4-sync";
@@ -40,14 +41,15 @@ function aFallo(error: unknown): { ok: false; mensaje: string } {
 export async function sincronizarClienteGa4(
   clientId: string,
 ): Promise<Resultado<ResultadoSincronizacion>> {
-  // Fuera del try: requireUser() redirige lanzando una excepción que Next debe ver.
-  await requireUser();
+  // Fuera del try: requireAgencia() redirige (o lanza SinPermiso) lanzando una excepción que Next debe ver.
+  await requireAgencia();
   try {
     const resultado = await sincronizarGa4({
       clientId: ClientId.parse(clientId),
       fuente: crearFuenteGa4(),
       baseDeDatos: db(),
     });
+    refresh();
     return { ok: true, ...resultado };
   } catch (error) {
     return aFallo(error);
@@ -56,7 +58,7 @@ export async function sincronizarClienteGa4(
 
 /** Propiedades GA4 a las que tiene acceso la cuenta de servicio. */
 export async function listarPropiedadesGa4(): Promise<Resultado<{ propiedades: Ga4Propiedad[] }>> {
-  await requireUser();
+  await requireAgencia();
   try {
     return { ok: true, propiedades: await crearFuenteGa4().listarPropiedades() };
   } catch (error) {
@@ -74,7 +76,7 @@ export async function conectarPropiedadGa4(
   clientId: string,
   propiedadId: string,
 ): Promise<Resultado<{ cambio: "nueva" | "cambiada" | "sin_cambios" | "reactivada" }>> {
-  await requireUser();
+  await requireAgencia();
   try {
     const entrada = EntradaConexion.parse({ clientId, propiedadId });
     const propiedades = await crearFuenteGa4().listarPropiedades();
@@ -89,6 +91,7 @@ export async function conectarPropiedadGa4(
       propiedadId: entrada.propiedadId,
       baseDeDatos: db(),
     });
+    refresh();
     return { ok: true, cambio };
   } catch (error) {
     return aFallo(error);

@@ -1,12 +1,14 @@
 import {
   TableroCliente,
   type GeoSnapshot,
+  type MetaAdsSnapshot,
   type Ga4Snapshot,
   type GscSnapshot,
   type TrendsSnapshot,
 } from "@/lib/contracts";
 import { crearKpi, kpiVacio } from "./kpi";
 import { calcularPeriodo, ultimosMeses } from "./periodos";
+import { construirAnuncios } from "./tablero-anuncios";
 import { construirGeo, evolucionVisibilidad, indicadoresGeo } from "./tablero-geo";
 import { construirSeo, evolucionGsc, totalesGsc } from "./tablero-seo";
 import { construirTendencias } from "./tablero-tendencias";
@@ -21,6 +23,7 @@ export interface EntradaTablero {
     ga4?: Ga4Snapshot;
     trends?: TrendsSnapshot;
     geo?: GeoSnapshot;
+    metaAds?: MetaAdsSnapshot;
   };
   /** Última sincronización de cada fuente (ISO) o null. */
   actualizacion: TableroCliente["actualizacion"];
@@ -39,7 +42,7 @@ export interface EntradaTablero {
  * - Valida la salida contra el contrato antes de devolverla.
  */
 export function construirTablero(entrada: EntradaTablero): TableroCliente {
-  const { gsc, ga4, trends, geo } = entrada.snapshots;
+  const { gsc, ga4, trends, geo, metaAds } = entrada.snapshots;
   const periodo = calcularPeriodo(entrada.ahora, entrada.diasPeriodo ?? 28);
   const meses = ultimosMeses(entrada.ahora, 12);
 
@@ -113,12 +116,13 @@ export function construirTablero(entrada: EntradaTablero): TableroCliente {
   return TableroCliente.parse({
     cliente: entrada.cliente,
     periodo,
-    actualizacion: entrada.actualizacion,
+    actualizacion: { ...entrada.actualizacion, metaAds: entrada.actualizacion.metaAds ?? null },
     resumen,
     seo: gsc ? construirSeo(gsc, periodo, meses) : null,
     trafico: ga4 ? construirTrafico(ga4, periodo, meses) : null,
     tendencias: trends ? construirTendencias(trends) : null,
     geo: geo ? construirGeo(geo, periodo, meses) : null,
+    anuncios: metaAds ? construirAnuncios(metaAds, periodo, meses) : null,
     esDemo: entrada.esDemo,
   });
 }

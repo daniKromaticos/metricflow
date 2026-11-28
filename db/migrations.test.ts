@@ -73,12 +73,16 @@ describe("seguridad", () => {
     );
     expect(rows.map((r) => r.relname).sort()).toEqual(
       [
+        "client_logos",
         "client_rule_settings",
         "clients",
         "data_sources",
         "ga4_daily",
         "ga4_paginas",
         "ga4_totales",
+        "meta_ads_alcance",
+        "meta_ads_daily",
+        "usuarios",
         "reports",
       ].sort(),
     );

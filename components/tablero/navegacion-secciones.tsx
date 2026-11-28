@@ -2,25 +2,33 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { SeccionTablero } from "@/lib/contracts";
 import { cn } from "@/lib/utils";
+import { PESTANAS } from "./secciones-ruta";
 
-const SECCIONES = [
-  { ruta: "", nombre: "Resumen" },
-  { ruta: "/seo", nombre: "Google" },
-  { ruta: "/trafico", nombre: "Tráfico web" },
-  { ruta: "/tendencias", nombre: "Tendencias" },
-  { ruta: "/geo", nombre: "GEO" },
-  { ruta: "/conexiones", nombre: "Conexiones" },
-] as const;
-
-/** Pestañas del tablero como enlaces (cada sección es una subruta con su propia carga). */
-export function NavegacionSecciones({ slug }: { slug: string }) {
+/**
+ * Pestañas del tablero como enlaces (cada sección es una subruta con su propia carga).
+ * Solo se pintan las secciones permitidas; "Conexiones" únicamente para la agencia.
+ */
+export function NavegacionSecciones({
+  slug,
+  secciones,
+  mostrarConexiones,
+}: {
+  slug: string;
+  secciones: readonly SeccionTablero[];
+  mostrarConexiones: boolean;
+}) {
   const pathname = usePathname();
   const base = `/clientes/${slug}`;
+  const pestanas = [
+    ...PESTANAS.filter((p) => secciones.includes(p.seccion)),
+    ...(mostrarConexiones ? [{ ruta: "/conexiones", nombre: "Conexiones" }] : []),
+  ];
   return (
     <nav aria-label="Secciones del tablero" className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
       <ul className="flex w-max min-w-full gap-1 border-b">
-        {SECCIONES.map(({ ruta, nombre }) => {
+        {pestanas.map(({ ruta, nombre }) => {
           const href = `${base}${ruta}`;
           const activa = pathname === href || pathname === `${href}/`;
           return (

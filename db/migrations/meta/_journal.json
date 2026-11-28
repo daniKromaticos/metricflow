@@ -43,6 +43,27 @@
       "when": 1795793274765,
       "tag": "0005_ga4_ingresos_negativos",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795795474230,
+      "tag": "0006_meta_ads",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1795797580539,
+      "tag": "0007_usuarios",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795806452027,
+      "tag": "0008_logos_clientes",
+      "breakpoints": true
     }
   ]
 }
