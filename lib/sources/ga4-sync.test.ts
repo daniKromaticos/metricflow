@@ -5,7 +5,8 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
-import type { FuenteGa4, Ga4Consulta, Ga4FilaDiaria } from "@/lib/contracts";
+import type { Ga4Consulta, Ga4FilaDiaria, Ga4Pagina } from "@/lib/contracts";
+import type { ConsultaTotalesGa4, FuenteGa4Extendida } from "./ga4";
 import { ErrorGa4 } from "./ga4-errores";
 import { sincronizarGa4 } from "./ga4-sync";
 
@@ -57,10 +58,21 @@ const fila = (fecha: string, canal = "Direct", sesiones = 10): Ga4FilaDiaria => 
 });
 
 /** Fuente falsa: devuelve las filas dadas que caen en el rango y registra las consultas. */
-function fuenteFalsa(filas: Ga4FilaDiaria[] | Error) {
+function fuenteFalsa(filas: Ga4FilaDiaria[] | Error, paginas: Ga4Pagina[] = []) {
   const consultas: Ga4Consulta[] = [];
-  const fuente: FuenteGa4 = {
+  const consultasTotales: ConsultaTotalesGa4[] = [];
+  const fuente: FuenteGa4Extendida = {
     listarPropiedades: async () => [],
+    obtenerTotales: async (c) => {
+      consultasTotales.push(c);
+      return {
+        zonaHoraria: "Europe/Madrid",
+        historico: { ...c.historico, usuariosActivos: 1000, usuariosOrganicos: 400 },
+        actual: { ...c.actual, usuariosActivos: 100, usuariosOrganicos: 40 },
+        anterior: { ...c.anterior, usuariosActivos: 90, usuariosOrganicos: 30 },
+        paginas,
+      };
+    },
     obtenerDiario: async (c) => {
       consultas.push(c);
       if (filas instanceof Error) throw filas;
@@ -77,7 +89,7 @@ function fuenteFalsa(filas: Ga4FilaDiaria[] | Error) {
       };
     },
   };
-  return { fuente, consultas };
+  return { fuente, consultas, consultasTotales };
 }
 
 const filasDe = (clientId: string) =>
@@ -94,14 +106,14 @@ const AHORA = new Date("2026-11-26T10:00:00Z");
 const DESPUES = new Date("2026-11-27T08:00:00Z");
 
 describe("sincronizarGa4", () => {
-  it("primera sincronización: últimos 90 días hasta hoy", async () => {
+  it("primera sincronización: rellena el histórico completo hasta hoy", async () => {
     const clientId = await nuevoCliente();
     const { fuente, consultas } = fuenteFalsa([fila("2026-11-25"), fila("2026-11-26")]);
 
     const r = await sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: AHORA });
 
-    expect(r).toEqual({ desde: "2026-08-28", hasta: "2026-11-26", filas: 2 });
-    expect(consultas[0]).toMatchObject({ propiedadId: "111111111", desde: "2026-08-28" });
+    expect(r).toEqual({ desde: "2025-12-01", hasta: "2026-11-26", filas: 2 });
+    expect(consultas[0]).toMatchObject({ propiedadId: "111111111", desde: "2025-12-01" });
     expect(await filasDe(clientId)).toHaveLength(2);
     const origen = await fuenteDe(clientId);
     expect(origen.lastSyncedAt?.toISOString()).toBe(AHORA.toISOString());
@@ -179,8 +191,8 @@ describe("sincronizarGa4", () => {
       baseDeDatos,
       ahora: AHORA,
     });
-    // Ingresos negativos violan el CHECK de la tabla DESPUÉS del DELETE.
-    const { fuente } = fuenteFalsa([{ ...fila("2026-11-26"), ingresos: -1 }]);
+    // Sesiones negativas violan el CHECK de la tabla DESPUÉS del DELETE.
+    const { fuente } = fuenteFalsa([{ ...fila("2026-11-26"), sesiones: -1 }]);
     const consola = vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: DESPUES })).rejects.toThrow(
@@ -222,16 +234,17 @@ describe("sincronizarGa4", () => {
 });
 
 describe("sincronizarGa4: concurrencia, lotes y logs", () => {
-  it("dos sincronizaciones simultáneas del mismo cliente terminan bien sin duplicados", async () => {
+  it("dos sincronizaciones simultáneas del mismo cliente no duplican datos", async () => {
     const clientId = await nuevoCliente();
     const datos = [fila("2026-11-25"), fila("2026-11-26")];
-    const resultados = await Promise.all([
+    const resultados = await Promise.allSettled([
       sincronizarGa4({ clientId, fuente: fuenteFalsa(datos).fuente, baseDeDatos, ahora: AHORA }),
       sincronizarGa4({ clientId, fuente: fuenteFalsa(datos).fuente, baseDeDatos, ahora: AHORA }),
     ]);
-    expect(resultados).toHaveLength(2);
+    // La segunda puede abortar porque la primera ya escribió el histórico (cambió bajo el lock).
+    expect(resultados.some((r) => r.status === "fulfilled")).toBe(true);
     expect(await filasDe(clientId)).toHaveLength(2);
-    expect((await fuenteDe(clientId)).lastSyncError).toBeNull();
+    expect(await totalesDe(clientId)).toHaveLength(3);
   });
 
   it("inserta en varios lotes cuando hay más de 1000 filas", async () => {
@@ -302,7 +315,7 @@ describe("sincronizarGa4: transacción corta", () => {
   it("si la config cambia entre leerla y escribir, aborta sin escribir", async () => {
     const clientId = await nuevoCliente();
     const base = fuenteFalsa([fila("2026-11-25")]).fuente;
-    const fuente: FuenteGa4 = {
+    const fuente: FuenteGa4Extendida = {
       ...base,
       obtenerDiario: async (c) => {
         const snapshot = await base.obtenerDiario(c);
@@ -324,7 +337,39 @@ describe("sincronizarGa4: transacción corta", () => {
     expect(await filasDe(clientId)).toHaveLength(0);
     const origen = await fuenteDe(clientId);
     expect(origen.lastSyncedAt).toBeNull();
-    expect(origen.lastSyncError).toMatch(/configuración de GA4 cambió/);
+    // La config ya no es la de esta sync: el error no se escribe en la conexión nueva.
+    expect(origen.lastSyncError).toBeNull();
+  });
+
+  it("una sync de la propiedad A que aborta tras cambiar a B no deja lastSyncError en B", async () => {
+    const clientId = await nuevoCliente();
+    const base = fuenteFalsa([fila("2026-11-25")]).fuente;
+    const fuente: FuenteGa4Extendida = {
+      ...base,
+      obtenerDiario: async (c) => {
+        const snapshot = await base.obtenerDiario(c);
+        // Cambio de propiedad a B, tal como lo deja conectarPropiedad.
+        await baseDeDatos
+          .update(schema.dataSources)
+          .set({
+            config: { kind: "ga4", propertyId: "222222222" },
+            lastSyncedAt: null,
+            lastSyncError: null,
+          })
+          .where(eq(schema.dataSources.clientId, clientId));
+        return snapshot;
+      },
+    };
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: AHORA })).rejects.toThrow(
+      /configuración de GA4 cambió/,
+    );
+    consola.mockRestore();
+
+    const origen = await fuenteDe(clientId);
+    expect(origen.config).toEqual({ kind: "ga4", propertyId: "222222222" });
+    expect(origen.lastSyncError).toBeNull();
   });
 });
 
@@ -334,7 +379,7 @@ describe("sincronizarGa4: orden entre sincronizaciones", () => {
     const nueva = fuenteFalsa([fila("2026-11-25", "Direct", 99)]).fuente;
     const base = fuenteFalsa([fila("2026-11-25", "Direct", 1)]).fuente;
     // Mientras la vieja espera a GA4, la nueva termina de escribir.
-    const vieja: FuenteGa4 = {
+    const vieja: FuenteGa4Extendida = {
       ...base,
       obtenerDiario: async (c) => {
         await sincronizarGa4({ clientId, fuente: nueva, baseDeDatos, ahora: DESPUES });
@@ -354,8 +399,9 @@ describe("sincronizarGa4: orden entre sincronizaciones", () => {
   it("un fallo tardío de una sync vieja no deja error sobre un éxito más reciente", async () => {
     const clientId = await nuevoCliente();
     const nueva = fuenteFalsa([fila("2026-11-25")]).fuente;
-    const vieja: FuenteGa4 = {
+    const vieja: FuenteGa4Extendida = {
       listarPropiedades: async () => [],
+      obtenerTotales: nueva.obtenerTotales,
       obtenerDiario: async () => {
         await sincronizarGa4({ clientId, fuente: nueva, baseDeDatos, ahora: DESPUES });
         throw new ErrorGa4("Fallo tardío.", "otro");
@@ -367,5 +413,202 @@ describe("sincronizarGa4: orden entre sincronizaciones", () => {
     ).rejects.toThrow(/Fallo tardío/);
     consola.mockRestore();
     expect((await fuenteDe(clientId)).lastSyncError).toBeNull();
+  });
+});
+
+const filaBd = (clientId: string, date: string) => ({
+  clientId,
+  date,
+  channel: "Direct",
+  campaign: "(not set)",
+  sessions: 1,
+  activeUsers: 1,
+  newUsers: 1,
+  engagedSessions: 1,
+  keyEvents: 0,
+  transactions: 0,
+  revenue: 0,
+  engagementSeconds: 1,
+  currency: "EUR",
+  syncedAt: new Date(),
+});
+const totalesDe = (clientId: string) =>
+  baseDeDatos.select().from(schema.ga4Totales).where(eq(schema.ga4Totales.clientId, clientId));
+const paginasDe = (clientId: string) =>
+  baseDeDatos.select().from(schema.ga4Paginas).where(eq(schema.ga4Paginas.clientId, clientId));
+
+const pagina = (ruta: string, vistas: number, titulo = "T"): Ga4Pagina => ({
+  ruta,
+  titulo,
+  vistas,
+  usuariosActivos: 5,
+  tiempoInteraccionSeg: 10,
+});
+
+describe("sincronizarGa4: totales, páginas e histórico", () => {
+  it("guarda 3 filas de totales con zona horaria y las páginas del periodo actual", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente, consultasTotales } = fuenteFalsa(
+      [fila("2026-11-25")],
+      [pagina("/", 50), pagina("/a", 10)],
+    );
+    await sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: AHORA });
+
+    // Periodo actual: 28 días que terminan ayer (25 nov).
+    expect(consultasTotales[0]).toEqual({
+      propiedadId: "111111111",
+      historico: { desde: "2025-12-01", hasta: "2026-11-26" },
+      actual: { desde: "2026-10-29", hasta: "2026-11-25" },
+      anterior: { desde: "2026-10-01", hasta: "2026-10-28" },
+    });
+    const totales = await totalesDe(clientId);
+    expect(totales.map((t) => t.tipo).sort()).toEqual(["actual", "anterior", "historico"]);
+    const hist = totales.find((t) => t.tipo === "historico")!;
+    expect(hist).toMatchObject({
+      desde: "2025-12-01",
+      hasta: "2026-11-26",
+      activeUsers: 1000,
+      organicActiveUsers: 400,
+      timeZone: "Europe/Madrid",
+    });
+    const paginas = await paginasDe(clientId);
+    expect(paginas.map((p) => p.path).sort()).toEqual(["/", "/a"]);
+    expect(paginas[0]).toMatchObject({ desde: "2026-10-29", hasta: "2026-11-25" });
+  });
+
+  it("une rutas repetidas (varios títulos) para respetar la clave primaria", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente } = fuenteFalsa(
+      [],
+      [pagina("/", 50, "Inicio"), pagina("/", 70, "Home"), pagina("/b", 1)],
+    );
+    await sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: AHORA });
+    const raiz = (await paginasDe(clientId)).find((p) => p.path === "/")!;
+    expect(raiz).toMatchObject({ views: 120, title: "Home", activeUsers: 5 });
+  });
+
+  it("con histórico completo la siguiente sync es incremental y reemplaza totales y páginas", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarGa4({
+      clientId,
+      fuente: fuenteFalsa([fila("2026-11-20")], [pagina("/viejo", 1)]).fuente,
+      baseDeDatos,
+      ahora: AHORA,
+    });
+    const { fuente, consultas, consultasTotales } = fuenteFalsa([], [pagina("/nuevo", 2)]);
+    await sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: DESPUES });
+
+    expect(consultas[0]!.desde).toBe("2026-11-23");
+    expect(consultasTotales[0]!.historico).toEqual({ desde: "2025-12-01", hasta: "2026-11-27" });
+    expect((await paginasDe(clientId)).map((p) => p.path)).toEqual(["/nuevo"]);
+    expect(await totalesDe(clientId)).toHaveLength(3);
+  });
+
+  it("si el histórico guardado empieza más tarde de lo necesario vuelve a rellenar", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarGa4({
+      clientId,
+      fuente: fuenteFalsa([]).fuente,
+      baseDeDatos,
+      ahora: AHORA,
+    });
+    // Simula un cliente antiguo con solo 91 días de histórico.
+    await baseDeDatos
+      .update(schema.ga4Totales)
+      .set({ desde: "2026-08-28" })
+      .where(
+        and(eq(schema.ga4Totales.clientId, clientId), eq(schema.ga4Totales.tipo, "historico")),
+      );
+
+    const { fuente, consultas } = fuenteFalsa([]);
+    await sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: DESPUES });
+    expect(consultas[0]!.desde).toBe("2025-12-01");
+  });
+
+  it("ventana móvil: el histórico empieza siempre en inicioHistorico", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarGa4({ clientId, fuente: fuenteFalsa([]).fuente, baseDeDatos, ahora: AHORA });
+    await baseDeDatos
+      .update(schema.ga4Totales)
+      .set({ desde: "2025-06-01" })
+      .where(
+        and(eq(schema.ga4Totales.clientId, clientId), eq(schema.ga4Totales.tipo, "historico")),
+      );
+
+    const { fuente, consultas, consultasTotales } = fuenteFalsa([]);
+    await sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: DESPUES });
+    expect(consultas[0]!.desde).toBe("2026-11-23");
+    expect(consultasTotales[0]!.historico.desde).toBe("2025-12-01");
+    expect((await totalesDe(clientId)).find((t) => t.tipo === "historico")!.desde).toBe(
+      "2025-12-01",
+    );
+  });
+
+  it("borra de ga4_daily lo anterior a inicioHistorico solo del cliente sincronizado", async () => {
+    const clientId = await nuevoCliente();
+    const otro = await nuevoCliente();
+    await baseDeDatos
+      .insert(schema.ga4Daily)
+      .values([filaBd(clientId, "2025-11-30"), filaBd(otro, "2025-11-30")]);
+    await sincronizarGa4({ clientId, fuente: fuenteFalsa([]).fuente, baseDeDatos, ahora: AHORA });
+    expect(await filasDe(clientId)).toHaveLength(0);
+    expect(await filasDe(otro)).toHaveLength(1);
+  });
+
+  it("guarda moneda y synced_at = ahora en los totales", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarGa4({ clientId, fuente: fuenteFalsa([]).fuente, baseDeDatos, ahora: AHORA });
+    for (const t of await totalesDe(clientId)) {
+      expect(t.currency).toBe("EUR");
+      expect(t.syncedAt.toISOString()).toBe(AHORA.toISOString());
+    }
+  });
+
+  it("aborta si el histórico guardado cambió mientras se esperaba a GA4", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarGa4({ clientId, fuente: fuenteFalsa([]).fuente, baseDeDatos, ahora: AHORA });
+    const base = fuenteFalsa([fila("2026-11-26")]);
+    const fuente: FuenteGa4Extendida = {
+      ...base.fuente,
+      obtenerTotales: async (c) => {
+        await baseDeDatos
+          .update(schema.ga4Totales)
+          .set({ desde: "2025-12-02" })
+          .where(
+            and(eq(schema.ga4Totales.clientId, clientId), eq(schema.ga4Totales.tipo, "historico")),
+          );
+        return base.fuente.obtenerTotales(c);
+      },
+    };
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: DESPUES })).rejects.toThrow(
+      /cambiaron durante la sincronización/,
+    );
+    consola.mockRestore();
+    expect(await filasDe(clientId)).toHaveLength(0);
+  });
+
+  it("si la configuración cambió durante la sync no escribe totales ni páginas", async () => {
+    const clientId = await nuevoCliente();
+    const base = fuenteFalsa([fila("2026-11-25")], [pagina("/", 1)]);
+    const fuente: FuenteGa4Extendida = {
+      ...base.fuente,
+      obtenerTotales: async (c) => {
+        const r = await base.fuente.obtenerTotales(c);
+        await baseDeDatos
+          .update(schema.dataSources)
+          .set({ config: { kind: "ga4", propertyId: "999999999" } })
+          .where(eq(schema.dataSources.clientId, clientId));
+        return r;
+      },
+    };
+    const consola = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: AHORA })).rejects.toThrow(
+      /cambió durante la sincronización/,
+    );
+    consola.mockRestore();
+    expect(await totalesDe(clientId)).toHaveLength(0);
+    expect(await paginasDe(clientId)).toHaveLength(0);
+    expect(await filasDe(clientId)).toHaveLength(0);
   });
 });

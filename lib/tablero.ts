@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/dal";
 import { calcularPeriodo, sumarDias, ultimosMeses } from "@/lib/rules/periodos";
 import { construirTablero } from "@/lib/rules/tablero";
 import { crearFuenteDemo } from "@/lib/sources/demo";
+import { leerSnapshotGa4 } from "@/lib/sources/ga4-lectura";
 
 /**
  * Rango que necesita el tablero: los 12 meses de las series (mes en curso incluido) y,
@@ -57,8 +58,8 @@ export async function tableroDesdeDemo(entrada: {
  * requireUser() → cliente por slug → fuentes conectadas → snapshots → construirTablero().
  * Devuelve null si el cliente no existe o está archivado (la página responde notFound()).
  *
- * Hoy solo hay datos para clientes con fuente `demo`. Las fuentes reales (GA4 desde
- * ga4_daily, Search Console, Trends, GEO) se integran en T-11/T-13/T-14/T-15; hasta
+ * Fuente `demo` → todo de ejemplo. Si no, GA4 real desde la BD (T-12b); Search Console,
+ * Trends y GEO se integran en T-13/T-14/T-15; hasta
  * entonces un cliente real muestra sus secciones como "sin conectar".
  * Con cacheComponents: llamarlo dentro de un <Suspense>.
  */
@@ -84,11 +85,23 @@ export async function obtenerTableroCliente(slug: string): Promise<TableroClient
     return tableroDesdeDemo({ cliente: datosCliente, escenario: demo.config.escenario, ahora });
   }
 
+  // GA4 real desde la BD (ga4_daily + ga4_totales + ga4_paginas). Sin sincronizar → null.
+  const ga4 = await leerSnapshotGa4({ clientId: cliente.id, baseDeDatos: db() });
+
+  // El periodo del tablero se calcula en el momento de la última sincronización, no ahora:
+  // así coincide con los usuarios exactos guardados (actual/anterior) y con las páginas, y
+  // el tablero muestra "datos a fecha de la sync" en vez de mezclar periodos (DECISIONES).
+  // Mientras GA4 sea la única fuente real, no hay otra fuente a la que afecte.
   return construirTablero({
     cliente: datosCliente,
-    ahora,
-    snapshots: {},
-    actualizacion: { gsc: null, ga4: null, trends: null, geo: null },
+    ahora: ga4 ? new Date(ga4.snapshot.obtenidoEn) : ahora,
+    snapshots: ga4 ? { ga4: ga4.snapshot } : {},
+    actualizacion: {
+      gsc: null,
+      ga4: ga4 ? (ga4.ultimaSincronizacion?.toISOString() ?? ga4.snapshot.obtenidoEn) : null,
+      trends: null,
+      geo: null,
+    },
     esDemo: false,
   });
 }

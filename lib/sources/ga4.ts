@@ -9,7 +9,9 @@ import {
   type Ga4FilaDiaria,
   type Ga4Pagina,
   type Ga4Propiedad,
+  Ga4Rango,
   Ga4Snapshot,
+  Ga4UsuariosRango,
 } from "@/lib/contracts";
 import { ErrorGa4 } from "./ga4-errores";
 import { crearAuthClientGoogle } from "./google-credenciales";
@@ -168,7 +170,45 @@ export function agruparDuplicadas(filas: Ga4FilaDiaria[]): Ga4FilaDiaria[] {
   return [...mapa.values()];
 }
 
-export function crearFuenteGa4(): FuenteGa4 {
+/** Rangos y propiedad para los totales exactos del tablero. */
+export type ConsultaTotalesGa4 = {
+  propiedadId: string;
+  historico: Ga4Rango;
+  actual: Ga4Rango;
+  anterior: Ga4Rango;
+};
+
+export type TotalesGa4 = {
+  zonaHoraria: string;
+  historico: Ga4UsuariosRango;
+  actual: Ga4UsuariosRango;
+  anterior: Ga4UsuariosRango;
+  /** Páginas top (máx. 100) del rango `actual`. */
+  paginas: Ga4Pagina[];
+};
+
+/** FuenteGa4 + informes agregados (usuarios exactos por rango y páginas del periodo actual). */
+export interface FuenteGa4Extendida extends FuenteGa4 {
+  obtenerTotales(consulta: ConsultaTotalesGa4): Promise<TotalesGa4>;
+}
+
+const CANAL_ORGANICO = "Organic Search";
+
+/** Usuarios activos por rango a partir de un informe con la dimensión implícita dateRange. */
+function usuariosPorIndice(filas: FilaGoogle[] | null | undefined): number[] {
+  const resultado = [0, 0, 0];
+  for (const f of filas ?? []) {
+    const m = /^date_range_(\d+)$/.exec(f.dimensionValues?.[0]?.value ?? "");
+    const i = m ? Number(m[1]) : -1;
+    if (i < 0 || i >= resultado.length) {
+      throw new ErrorGa4("GA4 devolvió un informe de usuarios con un formato inesperado.", "otro");
+    }
+    resultado[i] = num(f.metricValues?.[0]);
+  }
+  return resultado;
+}
+
+export function crearFuenteGa4(): FuenteGa4Extendida {
   // Los clientes se crean al primer uso: no se toca Google al importar el módulo.
   let datos: BetaAnalyticsDataClient | undefined;
   let admin: AnalyticsAdminServiceClient | undefined;
@@ -178,10 +218,76 @@ export function crearFuenteGa4(): FuenteGa4 {
     (admin ??= new AnalyticsAdminServiceClient({ authClient: crearAuthClientGoogle() }));
 
   return {
+    async obtenerTotales(consultaEntrada) {
+      const propiedadId = Ga4Consulta.shape.propiedadId.parse(consultaEntrada.propiedadId);
+      const rangos = [
+        Ga4Rango.parse(consultaEntrada.historico),
+        Ga4Rango.parse(consultaEntrada.actual),
+        Ga4Rango.parse(consultaEntrada.anterior),
+      ];
+      const dateRanges = rangos.map((r) => ({ startDate: r.desde, endDate: r.hasta }));
+      try {
+        // Una sola llamada: usuarios (todos), usuarios orgánicos y páginas del periodo actual.
+        const [respuesta] = await clienteDatos().batchRunReports({
+          property: `properties/${propiedadId}`,
+          requests: [
+            { dateRanges, metrics: [{ name: "activeUsers" }] },
+            {
+              dateRanges,
+              metrics: [{ name: "activeUsers" }],
+              dimensionFilter: {
+                filter: {
+                  fieldName: "sessionDefaultChannelGroup",
+                  stringFilter: { matchType: "EXACT", value: CANAL_ORGANICO },
+                },
+              },
+            },
+            {
+              dateRanges: [dateRanges[1]!],
+              dimensions: [{ name: "pagePath" }, { name: "pageTitle" }],
+              metrics: [
+                { name: "screenPageViews" },
+                { name: "activeUsers" },
+                { name: "userEngagementDuration" },
+              ],
+              orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
+              limit: LIMITE_PAGINAS,
+              keepEmptyRows: false,
+            },
+          ],
+        });
+        const informes = respuesta.reports ?? [];
+        if (informes.length < 3) {
+          throw new ErrorGa4("GA4 devolvió menos informes de los pedidos.", "otro");
+        }
+        const todos = usuariosPorIndice(informes[0]!.rows);
+        const organicos = usuariosPorIndice(informes[1]!.rows);
+        const rango = (i: number) =>
+          Ga4UsuariosRango.parse({
+            ...rangos[i]!,
+            usuariosActivos: todos[i],
+            usuariosOrganicos: organicos[i],
+          });
+        const paginas = (informes[2]!.rows ?? []).map(mapearPagina);
+        return {
+          zonaHoraria: informes[0]!.metadata?.timeZone ?? "",
+          historico: rango(0),
+          actual: rango(1),
+          anterior: rango(2),
+          paginas: Ga4Snapshot.shape.paginas.parse(paginas),
+        };
+      } catch (error) {
+        throw traducirErrorGoogle(error, propiedadId);
+      }
+    },
+
     async listarPropiedades() {
       try {
         const resultado: Ga4Propiedad[] = [];
-        for await (const cuenta of clienteAdmin().listAccountSummariesAsync({})) {
+        for await (const cuenta of clienteAdmin().listAccountSummariesAsync(
+          {},
+          { autoPaginate: false },
+        )) {
           for (const p of cuenta.propertySummaries ?? []) {
             resultado.push({
               id: (p.property ?? "").replace(/^properties\//, ""),

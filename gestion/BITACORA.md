@@ -21,3 +21,6 @@ Formato: `AAAA-MM-DD · T-xx · agente · qué se hizo`
 - 2026-11-26 · T-11 · orquestador · Cierre de feat/ga4: commits 4055817, 575daf8 y 14a2f40; PR #8 a dev. PR #7 (auth) ya mergeado.
 - 2026-11-26 · T-06, T-12 · orquestador · Contratos search-console, trends, geo, tablero y GA4 ampliado; migración 0003. Lanzados en paralelo sources-dev (demo + T-11f), rules-dev (construirTablero) y ui-dev (tablero). Rama feat/maqueta-tablero sobre feat/ga4.
 - 2026-11-26 · T-06, T-10, T-11f, T-12, T-30a · orquestador · Cierre de feat/maqueta-tablero: commits 583caf6, eca4ae4, 0c1d2a0, f7e07b0 y 5abe84b, más el commit de docs; gate en verde (288 tests). PR #9 a dev (depende de #8).
+- 2026-11-27 · T-11d · usuario · GCP configurado (service account metricflow-ga4, ADC con impersonación, Lector en 548656510). ga4:probar OK: 94 filas, 754 sesiones.
+- 2026-11-27 · T-11b · orquestador · lib/sources/ga4.ts: autoPaginate:false en listAccountSummariesAsync (quita AutopaginateTrueWarning).
+- 2026-11-27 · T-12b · orquestador + sources-dev + rules-dev · Contrato Ga4Rango, migración 0004, sync de 13 meses, reglas con usuarios exactos, tablero integrado; revisión: 2 blockers y 8 endurecimientos.

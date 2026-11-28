@@ -72,7 +72,15 @@ describe("seguridad", () => {
        WHERE n.nspname = 'public' AND c.relkind = 'r'`,
     );
     expect(rows.map((r) => r.relname).sort()).toEqual(
-      ["client_rule_settings", "clients", "data_sources", "ga4_daily", "reports"].sort(),
+      [
+        "client_rule_settings",
+        "clients",
+        "data_sources",
+        "ga4_daily",
+        "ga4_paginas",
+        "ga4_totales",
+        "reports",
+      ].sort(),
     );
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
   });
@@ -324,4 +332,25 @@ describe("reports", () => {
       ).toBe("reports_costo_no_negativo");
     },
   );
+});
+
+describe("ga4_daily", () => {
+  const fila = (cliente: string, sesiones: number, ingresos: number) =>
+    pg.query(
+      `INSERT INTO ga4_daily (client_id, date, channel, campaign, sessions, active_users, new_users,
+         engaged_sessions, key_events, transactions, revenue, currency)
+       VALUES ($1, '2026-11-20', 'Direct', '(direct)', $2, 1, 1, 1, 0, 0, $3, 'USD')`,
+      [cliente, sesiones, ingresos],
+    );
+
+  it("acepta ingresos negativos (reembolsos) y sigue rechazando sesiones negativas", async () => {
+    const {
+      rows: [cliente],
+    } = await pg.query<{ id: string }>(
+      `INSERT INTO clients (name, slug) VALUES ('Reembolsos', 'reembolsos') RETURNING id`,
+    );
+    await expect(fila(cliente!.id, 3, -35.5)).resolves.toBeDefined();
+    await expect(fila(cliente!.id, -1, 10)).rejects.toThrow(/ga4_daily_no_negativos/);
+    await pg.query(`DELETE FROM clients WHERE id = $1`, [cliente!.id]);
+  });
 });
