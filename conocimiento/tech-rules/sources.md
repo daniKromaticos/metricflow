@@ -1,3 +1,19 @@
 # Tech rules: sources
 
 Una línea por lección no obvia. Formato: `- AAAA-MM-DD · lección (contexto breve)`.
+
+- 2026-11-26 · vi.mock se eleva al inicio del archivo: las variables que use la factory se crean con vi.hoisted
+- 2026-11-26 · Los clientes @google-analytics/* traen su propia copia de google-auth-library: tipar authClient con ConstructorParameters<typeof BetaAnalyticsDataClient>[0]["authClient"]
+- 2026-11-26 · tsx --conditions=react-server hace que server-only no lance en scripts de CLI
+- 2026-11-26 · GA4 puede devolver varias filas con la misma clave de dimensiones al agrupar en "(other)": agrupar sumando antes de validar o insertar
+- 2026-11-26 · Los errores de gaxios pueden traer config.headers (tokens): loguear solo name y code, nunca el objeto entero
+- 2026-11-26 · "Permission … iam.serviceAccounts.getAccessToken denied" es un error de impersonación/WIF, no de acceso a la propiedad: clasificar IAM/STS antes que "permission"; gaxios usa code como string ("403")
+- 2026-11-26 · Con Node 20, npm elige versiones antiguas de las librerías de Google (las nuevas piden Node ≥22): instalar con @latest y engines.node >=22
+- 2026-11-26 · En Server Actions de producción Next oculta el mensaje de los errores lanzados: devolver { ok: false, mensaje } y dejar requireUser() fuera del try (su redirect() lanza)
+- 2026-11-27 · En gcloud el ID del proyecto no es su nombre: si 'metricflow' da IAM_PERMISSION_DENIED o 'may not exist', usar el PROJECT_ID de `gcloud projects list`
+- 2026-11-27 · El acceso Lector a una propiedad GA4 se da en analytics.google.com (Administrar → Gestión de acceso a la propiedad), no en Cloud Console
+- 2026-11-27 · En Windows, gcloud no arranca desde Git Bash (busca Python): ejecutarlo desde PowerShell
+- 2026-11-27 · batchRunReports con varios dateRanges y sin dimensiones devuelve la dimensión implícita dateRange (date_range_N), sin orden garantizado y omitiendo rangos sin datos: mapear por índice; si hay filas que no casan, error (no ceros)
+- 2026-11-27 · ga4_paginas usa PK cliente+ruta: pagePath+pageTitle puede repetir ruta; se unen sumando vistas y tiempo y con usuarios = máximo
+- 2026-11-27 · Al editar código por script, revisa que las regex conserven sus barras invertidas (\\d se volvió d en una edición)
+- 2026-11-27 · purchaseRevenue de GA4 puede ser negativo por reembolsos (evento refund) en un día × canal × campaña: no exigir ingresos ≥ 0 en contrato ni en CHECK. Lo destapó BECO (ecommerce); Kromáticos sin ventas no lo mostraba. Probar las fuentes con al menos un cliente con ecommerce

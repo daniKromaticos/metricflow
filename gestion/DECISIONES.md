@@ -52,3 +52,76 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 ## 2026-11-26 · CI sin secretos, en Node 24
 **Decisión:** el job `gate` corre lint, typecheck, test y build sin variables de entorno, en Node 24.
 **Por qué:** el build no las necesita (la validación es al arrancar), así que ningún secreto llega a GitHub Actions. Node 24 es el target de producción.
+
+## 2026-11-26 · Tests de migraciones con PGlite
+**Decisión:** `db/migrations.test.ts` aplica las migraciones versionadas en PGlite (Postgres en WASM, en memoria) y simula los roles anon/authenticated y Vault de Supabase.
+**Por qué:** prueba el SQL real (checks, RLS, grants, trigger) en cada PR sin necesitar una base ni secretos en CI.
+**Descartado:** Supabase local con Docker en CI (lento y pesado). Limitación: PGlite corre como superusuario, así que los permisos sobre `vault` se verifican a mano en Supabase (T-08).
+
+## 2026-11-26 · Defensa en profundidad sobre RLS
+**Decisión:** además de RLS sin políticas, la migración 0001 quita a anon y authenticated todos los permisos sobre las tablas de public (también las futuras). Un trigger borra el secreto de Vault al borrar o rotar una fuente.
+**Por qué:** un error futuro (una política de prueba, RLS desactivado) no expone datos por la Data API con la publishable key, y no quedan API keys huérfanas de clientes borrados.
+**Descartado:** desactivar la Data API desde el panel de Supabase, porque no queda versionado.
+
+## 2026-11-26 · Migraciones por conexión directa
+**Decisión:** `drizzle-kit migrate` usa `DIRECT_URL` (5432, rol postgres), con `DATABASE_URL` como respaldo. La app usa el pooler en modo transacción (6543) con `prepare: false` y `max: 5`.
+**Por qué:** el DDL necesita una sesión estable, y ALTER DEFAULT PRIVILEGES solo cubre lo que crea el rol que migra.
+
+## 2026-11-26 · Login solo con Google y allowlist en el DAL
+**Estado:** reemplazada por "Login con email y contraseña, solo por invitación" (2026-11-26).
+**Decisión:** Supabase Auth con Google (PKCE, sin proveedor Email). `requireUser()` en `lib/dal.ts` verifica el JWT con `getClaims()` y exige: cuenta solo de Google, sesión iniciada por OAuth (`amr`) y email en `ALLOWED_EMAILS`. `proxy.ts` solo refresca la sesión y redirige a quien no tiene una.
+**Por qué:** la allowlist debe vivir junto a los datos (DAL), no en el proxy. Exigir solo Google + OAuth cierra el ataque de pre-registro con contraseña y linking de identidades.
+**Descartado:** aceptar cualquier cuenta con Google vinculado (vulnerable al linking) y la allowlist en el proxy (es un chequeo optimista, no una puerta).
+
+## 2026-11-26 · Login con email y contraseña, solo por invitación
+**Decisión:** Supabase Auth con email y contraseña. Registro público desactivado: el admin invita desde el dashboard. Los enlaces de invitación y recuperación van a `/auth/confirm` (verifyOtp con token_hash, solo tipos `invite` y `recovery`) y de ahí a `/nueva-contrasena` (mínimo 12 caracteres). `requireUser()` exige cuenta solo de email y email en `ALLOWED_EMAILS`. Login y recuperación responden siempre lo mismo para no revelar qué emails existen.
+**Por qué:** el equipo no necesita Google; menos piezas externas (sin OAuth client en Google Cloud). La invitación evita cuentas ajenas en auth.users (resuelve T-09).
+**Descartado:** Google OAuth (decisión anterior) y enlace mágico, que depende del correo para cada login y el SMTP por defecto de Supabase tiene límites bajos.
+
+## 2026-11-26 · Cambio de contraseña solo desde un enlace de correo reciente
+**Decisión:** `/nueva-contrasena` y `cambiarContrasena` exigen que la sesión venga de un enlace de correo (invitación o recuperación) de hace ≤10 min, según el claim `amr` del JWT con LISTA BLANCA de métodos (otp, recovery, invite, magiclink). Tras cambiarla se cierran las demás sesiones. El enlace del correo lleva a `/confirmar`, que canjea el token por POST (botón "Continuar"), no por GET.
+**Por qué:** una cookie robada no basta para quedarse con la cuenta; los escáneres de correo (Safe Links) no gastan el token de un solo uso; y el canje por Server Action cierra el login-CSRF.
+**Descartado:** lista negra de métodos ("todo menos password"), porque GoTrue añade `token_refresh` con la hora actual en cada refresco; y canje por GET.
+
+## 2026-11-27 · GA4: totales no sumables y páginas en tablas aparte
+**Decisión:** `ga4_totales` guarda por cliente los totales de histórico, actual y anterior con usuarios activos exactos, orgánicos, zona horaria y moneda. `ga4_paginas` guarda el top 100 del periodo actual. Ambas se reemplazan en la misma transacción de la sync. El contrato `Ga4Snapshot` añade `usuariosPorRango` y `rangoPaginas` opcionales.
+**Por qué:** los usuarios activos no son sumables entre días; solo GA4 sabe el total de un rango.
+**Descartado:** sumar usuarios diarios (sobreestima) y consultar GA4 en cada render (lento y con cuota).
+
+## 2026-11-27 · El tablero se calcula a fecha de la última sincronización
+**Decisión:** `lib/tablero.ts` usa como "ahora" el `obtenidoEn` de GA4, que es el mismo `synced_at` escrito con el mismo instante de la sync.
+**Por qué:** los usuarios exactos y las páginas corresponden al periodo de la sync; recalcular con la fecha de hoy los convertiría en estimados sin avisar tras medianoche UTC.
+**Descartado:** marcar "estimado" en la UI, y depender solo de una sync diaria.
+
+## 2026-11-27 · Histórico de GA4: ventana móvil de 13 meses
+**Decisión:** la sync guarda desde el inicio de las series del tablero (12 meses más el mes en curso, o el periodo anterior si empieza antes), rellena lo que falte y borra las filas más viejas.
+**Por qué:** la lectura del tablero y la cartera no crecen sin límite.
+**Descartado:** histórico acumulado sin recortar.
+
+## 2026-11-26 · Datos de GA4 en filas diarias
+**Decisión:** la tabla `ga4_daily` guarda una fila por cliente × día × canal × campaña con las métricas de GA4. La sincronización reemplaza en una transacción el rango consultado: 90 días la primera vez y después desde 3 días antes de la última sincronización, porque GA4 reprocesa datos recientes.
+**Por qué:** cualquier periodo (semana contra semana anterior, mes, etc.) se calcula agregando filas, sin volver a llamar a GA4. Las reglas trabajan sobre datos propios y reproducibles.
+**Descartado:** snapshot JSON por periodo, porque exige una consulta a GA4 por cada periodo nuevo y no se puede re-agregar. Limitación aceptada: `activeUsers` no es sumable entre días; para un periodo se usa la consulta de totales.
+
+## 2026-11-26 · Credenciales de GA4 sin claves JSON, también en local
+**Decisión:** en Vercel se usa Workload Identity Federation con el token OIDC. En local, ADC de gcloud con impersonación de la service account (`gcloud auth application-default login --impersonate-service-account=…`). Es el mismo código y ninguna clave queda guardada.
+**Por qué:** mantiene la decisión "GA4 sin claves JSON" sin bloquear el desarrollo local hasta el deploy.
+**Descartado:** clave JSON local "solo para desarrollo" (acaba filtrándose) y probar solo en Vercel (cada prueba exigiría un deploy).
+
+## 2026-11-26 · Node ≥22
+**Decisión:** `engines.node` pasa a `>=22`. CI y Vercel usan Node 24.
+**Por qué:** las librerías de Google (`@google-analytics/data`, `@google-analytics/admin`, `google-auth-library`) lo exigen.
+
+## 2026-11-26 · Sincronización de GA4: red fuera de la transacción
+**Decisión:** `sincronizarGa4` consulta GA4 sin transacción abierta y después escribe en una transacción corta: `pg_advisory_xact_lock` por cliente, relectura de la fuente con `FOR UPDATE` (aborta si cambió la propiedad), DELETE del rango, INSERT por lotes y `lastSyncedAt = greatest(...)`. Si otra sincronización más reciente ya escribió, esta se omite.
+**Por qué:** una llamada de red dentro de la transacción ocupa una conexión del pooler de Supabase durante segundos y se arriesga a timeouts. El lock solo en la escritura serializa las sincronizaciones simultáneas sin choques de PK ni errores falsos.
+**Descartado:** lock + llamada a GA4 dentro de la misma transacción, y upsert sin borrar (dejaría filas que GA4 ya no devuelve en el rango).
+
+## 2026-11-26 · Tablero del cliente: la UI solo pinta una vista calculada
+**Decisión:** el tablero se describe con el contrato `TableroCliente` (`lib/contracts/tablero.ts`). `lib/rules/construirTablero()` lo calcula a partir de los snapshots de las fuentes (GSC, GA4, Trends y GEO): KPI con variación frente al periodo anterior (28 días que terminan ayer), series de 12 meses, CTR y posición ponderada, y rankings. La UI no calcula nada. La maqueta usa la fuente `demo`, sin flags globales.
+**Por qué:** los cálculos son determinísticos y testeables (regla 3). La UI queda lista para los datos reales sin cambios: solo cambia de qué fuente salen los snapshots.
+**Descartado:** calcular en los componentes, y datos dummy dentro de la UI.
+
+## 2026-11-26 · Contratos de Search Console, Trends y GEO
+**Decisión:** GSC guarda filas día × consulta × página × país × dispositivo más totales diarios, porque las filas omiten las búsquedas anonimizadas. Trends guarda valores relativos 0-100 por consulta. GEO usa un contrato genérico: una observación = consulta × motor × fecha × marca, con mención, cita como fuente, posición y URLs.
+**Por qué:** cubren los indicadores pedidos y no dependen del proveedor, que en Trends y GEO todavía no está elegido.

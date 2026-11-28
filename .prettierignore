@@ -6,3 +6,4 @@ gestion
 conocimiento
 .claude
 *.md
+db/migrations

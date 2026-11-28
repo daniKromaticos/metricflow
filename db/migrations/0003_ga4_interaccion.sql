@@ -1,0 +1,3 @@
+ALTER TABLE "ga4_daily" DROP CONSTRAINT "ga4_daily_no_negativos";--> statement-breakpoint
+ALTER TABLE "ga4_daily" ADD COLUMN "engagement_seconds" double precision DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "ga4_daily" ADD CONSTRAINT "ga4_daily_no_negativos" CHECK ("ga4_daily"."sessions" >= 0 AND "ga4_daily"."active_users" >= 0 AND "ga4_daily"."new_users" >= 0 AND "ga4_daily"."engaged_sessions" >= 0 AND "ga4_daily"."key_events" >= 0 AND "ga4_daily"."transactions" >= 0 AND "ga4_daily"."revenue" >= 0 AND "ga4_daily"."engagement_seconds" >= 0);
