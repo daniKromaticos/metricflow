@@ -84,20 +84,45 @@ const SECCIONES_CONOCIDAS = new Set<string>([
 const comoSecciones = (s: string[]) =>
   s.filter((x) => SECCIONES_CONOCIDAS.has(x)) as SeccionTablero[];
 
-/** Cuentas de auth.users que aún no han confirmado su correo (invitación sin aceptar). */
-async function idsPendientes(baseDeDatos: BaseDeDatos, ids: string[]): Promise<Set<string> | null> {
-  if (ids.length === 0) return new Set();
+type InfoAuth = { id: string; pendiente: boolean; ultimaConexion: string | null };
+
+/**
+ * Datos de auth.users por email (en minúsculas): si la invitación sigue sin aceptar y cuándo
+ * inició sesión por última vez. null si no se puede consultar (el panel no los muestra).
+ */
+async function infoAuth(
+  baseDeDatos: BaseDeDatos,
+  emails: string[],
+): Promise<Map<string, InfoAuth> | null> {
+  if (emails.length === 0) return new Map();
   try {
     const lista = sql.join(
-      ids.map((i) => sql`${i}`),
+      emails.map((e) => sql`${e.toLowerCase()}`),
       sql`, `,
     );
     const res = await baseDeDatos.execute(
-      sql`select id::text as id from auth.users where email_confirmed_at is null and id::text in (${lista})`,
+      sql`select id::text as id, lower(email) as email, email_confirmed_at is null as pendiente,
+            last_sign_in_at as ultima
+          from auth.users where lower(email) in (${lista})`,
     );
-    return new Set(filasDe<{ id: string }>(res).map((f) => f.id));
+    const filas = filasDe<{
+      id: string;
+      email: string;
+      pendiente: boolean;
+      ultima: string | Date | null;
+    }>(res);
+    return new Map(
+      filas.map((f) => [
+        f.email,
+        {
+          id: f.id,
+          pendiente: f.pendiente,
+          ultimaConexion: f.ultima ? new Date(f.ultima).toISOString() : null,
+        },
+      ]),
+    );
   } catch {
-    return null; // no se puede saber: el panel no marca pendientes
+    return null; // no se puede saber: el panel no marca pendientes ni última conexión
   }
 }
 
@@ -121,11 +146,13 @@ export async function listarUsuarios(
     .leftJoin(clients, eq(clients.id, usuarios.clientId))
     .orderBy(asc(usuarios.email));
 
-  const pendientes = await idsPendientes(
-    baseDeDatos,
-    filas.map((f) => f.id),
-  );
   const arranque = new Set(emailsArranque.map((e) => e.toLowerCase()));
+  const auth = await infoAuth(baseDeDatos, [...filas.map((f) => f.email), ...arranque]);
+  // Solo vale la cuenta de Auth cuyo id coincide con la ficha (no mezclar cuentas).
+  const deFila = (f: { id: string; email: string }) => {
+    const a = auth?.get(f.email.toLowerCase());
+    return a && a.id === f.id ? a : undefined;
+  };
 
   const lista: UsuarioListado[] = filas.map((f) => ({
     id: f.id,
@@ -134,9 +161,10 @@ export async function listarUsuarios(
     clienteId: f.clienteId,
     clienteNombre: f.clienteNombre,
     secciones: comoSecciones(f.secciones),
-    estado: !f.activo ? "desactivado" : pendientes?.has(f.id) ? "pendiente" : "activo",
+    estado: !f.activo ? "desactivado" : deFila(f)?.pendiente ? "pendiente" : "activo",
     invitadoPor: f.invitadoPor,
     esArranque: arranque.has(f.email),
+    ultimaConexion: deFila(f)?.ultimaConexion ?? null,
   }));
 
   const conFila = new Set(filas.map((f) => f.email));
@@ -152,6 +180,7 @@ export async function listarUsuarios(
       estado: "activo",
       invitadoPor: null,
       esArranque: true,
+      ultimaConexion: auth?.get(email)?.ultimaConexion ?? null,
     });
   }
   // Admins de arranque primero (sort estable: el resto conserva el orden por email).

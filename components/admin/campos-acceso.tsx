@@ -99,7 +99,7 @@ export function CamposAcceso({
               <SelectTrigger
                 id={idCliente}
                 aria-labelledby={`${idCliente}-etiqueta`}
-                className="h-9 w-full sm:max-w-sm"
+                className="h-9 w-full"
               >
                 <SelectValue placeholder="Elige un cliente" />
               </SelectTrigger>
