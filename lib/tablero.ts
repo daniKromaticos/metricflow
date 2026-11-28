@@ -1,10 +1,8 @@
 import "server-only";
 
 import { and, asc, eq, isNull } from "drizzle-orm";
-import { cacheLife, cacheTag } from "next/cache";
-import { etiquetaTableroCliente } from "@/lib/etiquetas-cache";
 import { db } from "@/db";
-import { clients, dataSources } from "@/db/schema";
+import { clientLogos, clients, dataSources } from "@/db/schema";
 import type { SeccionTablero, TableroCliente } from "@/lib/contracts";
 import { esAgencia, puedeVerCliente, puedeVerSeccion } from "@/lib/auth/autorizacion";
 import { requireUser, type Usuario } from "@/lib/dal";
@@ -114,32 +112,42 @@ async function construirTableroCliente(
 }
 
 /**
- * Tablero COMPLETO (sin recortar) de un cliente, en caché de servidor. Cambiar de pestaña
- * o volver a la cartera no recalcula 13 meses de datos.
+ * Tablero COMPLETO (sin recortar) de un cliente. Se calcula en cada request (React cache()
+ * en app/(app)/clientes/[slug]/datos.ts lo deduplica dentro de la misma).
+ *
+ * SIN 'use cache' a propósito: se quitó al investigar consultas colgadas en dev; la causa real
+ * era el pipelining de postgres.js sobre Supavisor (ver db/index.ts, max_pipeline: 1). Se puede
+ * volver a cachear el tablero completo por cliente si hace falta (autorización y recorte
+ * siempre fuera de la función cacheada). Ver conocimiento/tech-rules/core.md.
  *
  * Seguridad: esta función NO sabe quién pregunta y nunca debe llegar a la UI tal cual. Solo
- * la llama construirTableroCliente(), que comprueba puedeVerCliente y después recortarTablero
- * en CADA request. Por eso la entrada de caché es por cliente (no por usuario) sin riesgo.
- *
- * Invalidación: updateTag(etiquetaTableroCliente(id)) en las acciones que cambian datos
- * (sincronizar, conectar/cambiar fuente). cacheLife "minutes" para que el periodo ("hasta
- * ayer") avance solo aunque nadie sincronice.
+ * la llama construirTableroCliente(), que comprueba puedeVerCliente y después recortarTablero.
  */
 async function tableroCompletoPorSlug(
   slug: string,
 ): Promise<{ clientId: string; tablero: TableroCliente } | null> {
-  "use cache";
-  cacheLife("minutes");
-
   const [cliente] = await db()
     .select({ id: clients.id, nombre: clients.name, slug: clients.slug })
     .from(clients)
     .where(and(eq(clients.slug, slug), isNull(clients.archivedAt)))
     .limit(1);
   if (!cliente) return null;
-  cacheTag(etiquetaTableroCliente(cliente.id));
 
-  return { clientId: cliente.id, tablero: await calcularTablero(cliente) };
+  const [tablero, [logo]] = await Promise.all([
+    calcularTablero(cliente),
+    db()
+      .select({ updatedAt: clientLogos.updatedAt })
+      .from(clientLogos)
+      .where(eq(clientLogos.clientId, cliente.id))
+      .limit(1),
+  ]);
+  return {
+    clientId: cliente.id,
+    tablero: {
+      ...tablero,
+      cliente: { ...tablero.cliente, logoVersion: logo ? logo.updatedAt.toISOString() : null },
+    },
+  };
 }
 
 async function calcularTablero(cliente: {

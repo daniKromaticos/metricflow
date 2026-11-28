@@ -21,13 +21,6 @@ const nextConfig: NextConfig = {
     ];
   },
   partialPrefetching: true,
-  experimental: {
-    // Caché del router en el navegador para páginas dinámicas: volver a una pestaña del
-    // tablero vista hace menos de 30 s es instantáneo. Los permisos se siguen comprobando en
-    // el servidor en cada carga nueva; un cambio de permisos tarda como mucho 30 s en
-    // reflejarse en una pestaña ya abierta (sin datos nuevos).
-    staleTimes: { dynamic: 30 },
-  },
   turbopack: {
     rules: {
       "*.css": {

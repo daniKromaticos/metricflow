@@ -18,7 +18,7 @@ function primero(valor: string | string[] | undefined): string | undefined {
 
 export default function PaginaLogin({ searchParams }: PageProps<"/login">) {
   return (
-    <TarjetaAuth descripcion="Acceso solo para el equipo de la agencia">
+    <TarjetaAuth titulo="Entra a MetricFlow" descripcion="Acceso solo por invitación">
       {/* Fuera del Suspense: borra cuanto antes un token que llegue en el fragmento. */}
       <LimpiarTokenUrl />
       <Suspense fallback={<FormularioCargando />}>

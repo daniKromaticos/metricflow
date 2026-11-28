@@ -8,8 +8,10 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-heading: var(--font-rubik), var(--font-sans);
+  --color-exito: var(--exito);
+  --color-aviso: var(--aviso);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -48,84 +50,109 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/*
+ * Tema MetricFlow by Kromáticos.
+ * ADN de la agencia: base carbón (#3c3c3b / #212121), neutros cálidos (tono ~85) en lugar de
+ * grises puros, y color con intención: turquesa (#73a9aa / #8ac1c2) para lo interactivo,
+ * rojo de marca (#c8414b) para lo destructivo. El amarillo (#f1d07a) y la salvia (#cbdebe)
+ * NO alcanzan 4.5:1 sobre blanco: solo se usan como relleno (logo, franjas), nunca como texto.
+ * Contrastes medidos (WCAG): texto 15:1, muted-foreground 6.2:1 (claro) / 6.2:1 (oscuro),
+ * destructive 5.9:1 / 6.2:1, anillo de foco 3.6:1 / 6.4:1, borde de campos 3.2:1 / 3.6:1.
+ */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
+  --background: oklch(0.982 0.005 85);
+  --foreground: oklch(0.248 0.004 90);
+  --card: oklch(0.995 0.003 85);
+  --card-foreground: oklch(0.248 0.004 90);
+  --popover: oklch(0.995 0.003 85);
+  --popover-foreground: oklch(0.248 0.004 90);
+  /* Carbón de la agencia (#3c3c3b). */
+  --primary: oklch(0.356 0.003 100);
+  --primary-foreground: oklch(0.985 0.004 85);
+  --secondary: oklch(0.955 0.007 85);
+  --secondary-foreground: oklch(0.3 0.004 90);
+  --muted: oklch(0.955 0.007 85);
+  --muted-foreground: oklch(0.48 0.008 85);
+  /* Acento de marca: turquesa muy suave para hover y selección. */
+  --accent: oklch(0.94 0.03 195);
+  --accent-foreground: oklch(0.248 0.004 90);
+  /* Rojo de marca, oscurecido para llegar a 4.5:1 como texto. */
+  --destructive: oklch(0.52 0.175 20);
+  --border: oklch(0.905 0.008 85);
+  /* Borde de campos de formulario: 3:1 contra la tarjeta (WCAG 1.4.11). */
+  --input: oklch(0.64 0.01 85);
+  /* Turquesa de marca para el foco (3.6:1 contra el fondo). */
+  --ring: oklch(0.6 0.1 200);
+  /* Estados semánticos como texto (AA sobre fondo y tarjeta). */
+  --exito: oklch(0.47 0.11 158);
+  --aviso: oklch(0.46 0.09 80);
+  /* Gráficos: alias de la categórica validada (--serie-N, abajo). */
+  --chart-1: var(--serie-1);
+  --chart-2: var(--serie-2);
+  --chart-3: var(--serie-3);
+  --chart-4: var(--serie-4);
+  --chart-5: var(--serie-5);
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-  /* Categórica de gráficos, validada con validate_palette (orden fijo, nunca cíclico). */
-  --serie-1: #2563eb;
-  --serie-2: #d97706;
-  --serie-3: #c026d3;
-  --serie-4: #0d9488;
-  --serie-5: #7c3aed;
+  --sidebar: oklch(0.97 0.006 85);
+  --sidebar-foreground: oklch(0.248 0.004 90);
+  --sidebar-primary: oklch(0.356 0.003 100);
+  --sidebar-primary-foreground: oklch(0.985 0.004 85);
+  --sidebar-accent: oklch(0.94 0.03 195);
+  --sidebar-accent-foreground: oklch(0.248 0.004 90);
+  --sidebar-border: oklch(0.905 0.008 85);
+  --sidebar-ring: oklch(0.6 0.1 200);
+  /*
+   * Categórica de gráficos (orden fijo, nunca cíclico): turquesa, verde salvia profundo,
+   * ocre, rojo, coral. Validada con validate_palette (dataviz), superficie #fefdfb (tarjeta):
+   *   claro:  PASS banda de luminosidad · PASS croma · PASS CVD adyacente (peor ΔE 11.8 protan,
+   *           14.1 tritan) · PASS visión normal (peor ΔE 15.0) · PASS contraste >= 3:1.
+   *   oscuro: PASS las cinco comprobaciones sobre #262523 (tarjeta oscura).
+   * Son versiones saturadas/oscurecidas de los tonos de marca: el amarillo y la salvia puros
+   * no llegan a 3:1 como línea sobre blanco. Los de marca puros quedan para rellenos.
+   * Los gráficos ya llevan leyenda, tooltip y tabla alternativa (codificación secundaria).
+   */
+  --serie-1: #12a0a8;
+  --serie-2: #1f7a4f;
+  --serie-3: #b98a00;
+  --serie-4: #b3303f;
+  --serie-5: #e4694f;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-  --serie-1: #3b82f6;
-  --serie-2: #d97706;
-  --serie-3: #d946ef;
-  --serie-4: #0d9488;
-  --serie-5: #8b5cf6;
+  --background: oklch(0.225 0.003 85);
+  --foreground: oklch(0.955 0.006 85);
+  --card: oklch(0.265 0.004 85);
+  --card-foreground: oklch(0.955 0.006 85);
+  --popover: oklch(0.265 0.004 85);
+  --popover-foreground: oklch(0.955 0.006 85);
+  /* En oscuro el primario es el gris claro cálido (#f5f5f5). */
+  --primary: oklch(0.93 0.008 90);
+  --primary-foreground: oklch(0.248 0.004 90);
+  --secondary: oklch(0.3 0.005 85);
+  --secondary-foreground: oklch(0.955 0.006 85);
+  --muted: oklch(0.3 0.005 85);
+  --muted-foreground: oklch(0.72 0.008 85);
+  --accent: oklch(0.32 0.03 195);
+  --accent-foreground: oklch(0.955 0.006 85);
+  --destructive: oklch(0.74 0.16 20);
+  --border: oklch(0.33 0.006 85);
+  --input: oklch(0.58 0.008 85);
+  --ring: oklch(0.72 0.09 200);
+  --exito: oklch(0.78 0.13 150);
+  --aviso: oklch(0.86 0.11 89);
+  --sidebar: oklch(0.25 0.004 85);
+  --sidebar-foreground: oklch(0.955 0.006 85);
+  --sidebar-primary: oklch(0.72 0.09 200);
+  --sidebar-primary-foreground: oklch(0.225 0.003 85);
+  --sidebar-accent: oklch(0.32 0.03 195);
+  --sidebar-accent-foreground: oklch(0.955 0.006 85);
+  --sidebar-border: oklch(0.33 0.006 85);
+  --sidebar-ring: oklch(0.72 0.09 200);
+  --serie-1: #2fb0b8;
+  --serie-2: #3a8a4a;
+  --serie-3: #c0961a;
+  --serie-4: #c24560;
+  --serie-5: #e8793f;
 }
 
 @layer base {
@@ -135,10 +162,148 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* Rubik (la tipografía de la agencia) solo en títulos; el resto de la interfaz va en Geist. */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+  }
   html {
     @apply font-sans;
     /* Reserva siempre el hueco de la barra de scroll: al cargar datos y aparecer la barra,
        el contenido no salta hacia un lado. */
     scrollbar-gutter: stable;
+  }
+}
+
+/* Barra de carga (components/marca/barra-carga.tsx). Degradado continuo con los tonos de la
+   marca (rellenos, nunca texto); empieza y acaba en turquesa y la imagen mide el doble del
+   ancho: desplazarla una imagen entera (200 %) cierra el bucle sin salto. Aparece con fundido
+   tras 150 ms para no parpadear en cargas casi instantáneas. */
+.barra-carga {
+  background-image: linear-gradient(90deg, #8ac1c2, #f1d07a, #cbdebe, #d57b6e, #c8414b, #8ac1c2);
+  background-size: 200% 100%;
+  animation:
+    barra-carga-fluir 2.4s linear infinite,
+    barra-carga-entrar 400ms ease-out 150ms both;
+}
+
+@keyframes barra-carga-fluir {
+  from {
+    background-position: 0% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+@keyframes barra-carga-entrar {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barra-carga {
+    animation: none;
+  }
+}
+
+/* Aurora de las pantallas de acceso (components/marca/aurora.tsx): curvas de tendencia con
+   halo y área degradada que se desplazan sin fin. Solo rellenos y trazos con los tonos de la
+   marca a baja opacidad: el texto encima conserva su contraste. Cada SVG mide dos periodos de
+   su curva; desplazarlo medio ancho (un periodo) cierra el bucle sin salto. */
+.aurora-lienzo {
+  position: relative;
+  height: min(30rem, 60vh);
+  overflow: hidden;
+  /* Desvanecido largo y escalonado (casi una curva): no se nota dónde termina. */
+  mask-image: linear-gradient(
+    to bottom,
+    black 0%,
+    rgb(0 0 0 / 0.85) 25%,
+    rgb(0 0 0 / 0.55) 45%,
+    rgb(0 0 0 / 0.25) 65%,
+    rgb(0 0 0 / 0.08) 82%,
+    transparent 100%
+  );
+}
+
+/* Capa de ola: sube, baja y se expande un poco (oleaje). Su duración, desfase y opacidad los
+   pone cada ola (style). El avance horizontal va en el SVG de dentro (.aurora-serie). */
+.aurora-ola {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 60%;
+  will-change: transform;
+  animation-name: aurora-oleaje;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+
+@keyframes aurora-oleaje {
+  from {
+    transform: translate3d(0, -7%, 0) scaleY(0.92);
+  }
+  to {
+    transform: translate3d(0, 7%, 0) scaleY(1.1);
+  }
+}
+
+.aurora-serie {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 200%;
+  height: 100%;
+  will-change: transform;
+  /* La duración la pone cada serie (style); todas van de derecha a izquierda, lineales. */
+  animation-name: aurora-avanzar;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.aurora-halo {
+  filter: blur(10px);
+  opacity: 0.45;
+}
+
+@keyframes aurora-avanzar {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora-ola,
+  .aurora-serie {
+    animation: none;
+  }
+}
+
+/* Punto rojo del logo (components/marca/logo.tsx, prop animado): parte de la base de la barra
+   coral (19 unidades del viewBox más abajo) y sube hasta el pico con frenado suave. */
+.logo-punto-sube {
+  animation: logo-punto-subir 1.2s cubic-bezier(0.22, 1, 0.36, 1) 300ms both;
+}
+
+@keyframes logo-punto-subir {
+  from {
+    transform: translateY(19px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-punto-sube {
+    animation: none;
   }
 }

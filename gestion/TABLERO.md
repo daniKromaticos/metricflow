@@ -53,4 +53,4 @@ Fase 2: tablero por cliente (SEO, GA4, Trends, GEO) maquetado con la fuente demo
 | T-40 | 5 | Clasificador (Haiku) de términos sin resultados | ai-dev | PENDIENTE | T-20 | Interfaz `Classifier` (Jev en el futuro) |
 | T-41 | 5 | Reporte (Opus) + verificación por `rule_id` + control de costo | ai-dev | PENDIENTE | T-30 | |
 | T-42 | 5 | Pantalla de reporte + historial | ui-dev | PENDIENTE | T-41 | |
-| T-50 | 6 | Deploy en Vercel + README de setup (GCP WIF, Supabase, Algolia, Anthropic) | orquestador | PENDIENTE | T-42 | |
+| T-50 | 6 | Deploy en Vercel + README de setup (GCP WIF, Supabase, Algolia, Anthropic) | orquestador | PENDIENTE | T-42 | Desplegar las funciones de Vercel en la MISMA región que Supabase: en local hay ~220 ms por consulta y 1,3 s por conexión nueva (medido 2026-11-27). |

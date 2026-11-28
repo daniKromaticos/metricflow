@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  customType,
   date,
   doublePrecision,
   index,
@@ -47,6 +48,39 @@ export const clients = pgTable(
     ...timestamps,
   },
   (t) => [check("clients_slug_formato", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`)],
+).enableRLS();
+
+// --- Logo de cada cliente (co-branding del workspace) ---
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea",
+});
+
+/** Tamaño máximo del logo de un cliente, en bytes (lo comprueba también la BD). */
+export const LOGO_MAX_BYTES = 256 * 1024;
+
+/**
+ * Logo del cliente, en tabla aparte para que las consultas de `clients` no arrastren la
+ * imagen. Solo PNG, JPEG o WebP: nunca SVG (puede llevar scripts). Se sirve por una ruta
+ * de la app que comprueba el acceso al workspace, no por una URL pública.
+ */
+export const clientLogos = pgTable(
+  "client_logos",
+  {
+    clientId: uuid("client_id")
+      .primaryKey()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    data: bytea("data").notNull(),
+    mime: text("mime").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    check("client_logos_mime", sql`${t.mime} IN ('image/png', 'image/jpeg', 'image/webp')`),
+    check(
+      "client_logos_tamano",
+      sql`octet_length(${t.data}) > 0 AND octet_length(${t.data}) <= ${sql.raw(String(LOGO_MAX_BYTES))}`,
+    ),
+  ],
 ).enableRLS();
 
 // --- Usuarios y permisos (lib/contracts/acceso.ts) ---

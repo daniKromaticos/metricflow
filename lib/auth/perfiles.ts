@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { usuarios } from "@/db/schema";
 import type { FilaUsuario } from "./autorizacion";
+import { leerConReintento } from "./reintento";
 
 /** Estado de la cuenta para decidir el acceso. */
 export type CuentaAcceso = {
@@ -19,6 +20,11 @@ export type CuentaAcceso = {
  * puerta). Requiere que DATABASE_URL pueda leer auth.users (el rol postgres puede).
  */
 export async function buscarCuenta(id: string): Promise<CuentaAcceso> {
+  // Es la puerta de CADA request: un corte puntual del pooler no debe tumbar la página.
+  return leerConReintento("dal", () => leerCuenta(id));
+}
+
+async function leerCuenta(id: string): Promise<CuentaAcceso> {
   const filas = await db().execute<{
     email_confirmado: boolean;
     id: string | null;

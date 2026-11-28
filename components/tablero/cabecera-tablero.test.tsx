@@ -22,3 +22,25 @@ describe("CabeceraTablero", () => {
     expect(salida).not.toContain(">Clientes<");
   });
 });
+
+describe("CabeceraTablero: logo", () => {
+  const conLogo = (logoVersion: string | null) => ({
+    ...tableroEjemplo,
+    cliente: { ...tableroEjemplo.cliente, logoVersion },
+  });
+
+  it("con logo muestra la imagen con su alt", () => {
+    const salida = renderToStaticMarkup(
+      <CabeceraTablero tablero={conLogo("v1")} secciones={["resumen"]} esAgencia />,
+    );
+    expect(salida).toContain(`alt="Logo de ${tableroEjemplo.cliente.nombre}"`);
+    expect(salida).toContain(`/clientes/${tableroEjemplo.cliente.slug}/logo?v=v1`);
+  });
+
+  it("sin logo muestra el monograma, no una imagen", () => {
+    const salida = renderToStaticMarkup(
+      <CabeceraTablero tablero={conLogo(null)} secciones={["resumen"]} esAgencia />,
+    );
+    expect(salida).not.toContain("<img");
+  });
+});

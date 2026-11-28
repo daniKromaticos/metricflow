@@ -12,6 +12,14 @@ function crear() {
     prepare: false,
     // Pocas conexiones por instancia: en Vercel hay muchas instancias contra el mismo pooler.
     max: 5,
+    // Supavisor (pooler de Supabase, puerto 6543) en modo transacción se cuelga con consultas
+    // encadenadas (pipelining) en una misma conexión: se envían y la respuesta nunca llega
+    // (pg_stat_activity: "active" + ClientRead hasta el statement_timeout, 57014). Una
+    // consulta en vuelo por conexión lo evita (README de postgres.js, sección PgBouncer).
+    max_pipeline: 1,
+    // Red de seguridad si el pooler deja de responder: falla en 20 s (QUERY_TIMEOUT) y el
+    // pool reconecta, en vez de colgar la app 2 minutos.
+    query_timeout: 20,
     idle_timeout: 20,
     connect_timeout: 10,
     // postgres.js no activa TLS por sí solo.

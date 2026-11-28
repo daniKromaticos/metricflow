@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatearDiaIso, formatearFechaHora, formatearRelativo } from "./formato-conexion";
+import { BarraCarga } from "@/components/marca/barra-carga";
 
 /** Parte común del estado de una conexión (GA4, Meta Ads...) que muestra la tarjeta. */
 export type EstadoConexionBase = {
@@ -145,6 +146,7 @@ function Detalle({
 export function TarjetaConexionCargando({ titulo }: { titulo: string }) {
   return (
     <Card role="status" aria-label={`Cargando conexión de ${titulo}`}>
+      <BarraCarga />
       <CardHeader>
         <Skeleton className="h-6 w-48" />
         <Skeleton className="h-4 w-72 max-w-full" />

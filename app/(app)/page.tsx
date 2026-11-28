@@ -8,6 +8,7 @@ import { formatearRango } from "@/components/tablero/formato";
 import { requireUser } from "@/lib/dal";
 import { calcularPeriodo } from "@/lib/rules/periodos";
 import { listarClientes, obtenerTableroCliente } from "@/lib/tablero";
+import { BarraCarga } from "@/components/marca/barra-carga";
 
 export const metadata = { title: "Clientes · MetricFlow" };
 
@@ -84,6 +85,7 @@ async function Contenido() {
 function InicioCargando() {
   return (
     <div className="flex flex-col gap-6" role="status" aria-label="Cargando clientes">
+      <BarraCarga />
       <div className="flex flex-col gap-2">
         <Skeleton className="h-8 w-40" />
         <Skeleton className="h-4 w-80 max-w-full" />

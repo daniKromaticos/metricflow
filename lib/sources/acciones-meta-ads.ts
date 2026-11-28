@@ -3,9 +3,8 @@
 import { z } from "zod";
 import { db } from "@/db";
 import { MetaCuentaId, type MetaCuentaPublicitaria } from "@/lib/contracts";
-import { updateTag } from "next/cache";
+import { refresh } from "next/cache";
 import { requireAgencia } from "@/lib/dal";
-import { etiquetaTableroCliente } from "@/lib/etiquetas-cache";
 import { crearFuenteMetaAds } from "./meta-ads";
 import { conectarCuenta } from "./meta-ads-conexion";
 import { ErrorMetaAds } from "./meta-ads-errores";
@@ -76,7 +75,7 @@ export async function conectarCuentaMetaAds(
       cuentaId: entrada.cuentaId,
       baseDeDatos: db(),
     });
-    updateTag(etiquetaTableroCliente(entrada.clientId));
+    refresh();
     return { ok: true, cambio };
   } catch (error) {
     return aFallo(error);
@@ -94,7 +93,7 @@ export async function sincronizarClienteMetaAds(
       fuente: crearFuenteMetaAds(),
       baseDeDatos: db(),
     });
-    updateTag(etiquetaTableroCliente(clientId));
+    refresh();
     return { ok: true, ...resultado };
   } catch (error) {
     return aFallo(error);

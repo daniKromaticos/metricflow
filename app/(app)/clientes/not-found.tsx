@@ -10,7 +10,7 @@ export default function ClienteNoEncontrado() {
         No existe un cliente con esa dirección o ya no está disponible para tu equipo.
       </p>
       <Link href="/" className={cn(buttonVariants({ variant: "outline" }))}>
-        Volver a clientes
+        Ir al inicio
       </Link>
     </main>
   );
