@@ -11,6 +11,7 @@ import type { ClienteAsignable, EstadoUsuario, UsuarioListado } from "@/lib/admi
 import type { SeccionTablero } from "@/lib/contracts";
 import { AccionesUsuario } from "./acciones-usuario";
 import { ETIQUETA_ROL, ETIQUETA_SECCION_CORTA } from "./etiquetas";
+import { UltimaConexion } from "./ultima-conexion";
 
 const MAX_CHIPS = 3;
 
@@ -69,6 +70,7 @@ export function TablaUsuarios({
           <TableHead>Cliente</TableHead>
           <TableHead>Secciones</TableHead>
           <TableHead>Estado</TableHead>
+          <TableHead>Última conexión</TableHead>
           <TableHead className="hidden md:table-cell">Invitado por</TableHead>
           <TableHead className="text-right">
             <span className="sr-only">Acciones</span>
@@ -105,6 +107,9 @@ export function TablaUsuarios({
                 />
                 {ESTADO[u.estado].texto}
               </span>
+            </TableCell>
+            <TableCell>
+              <UltimaConexion fecha={u.ultimaConexion} />
             </TableCell>
             <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
               {u.esArranque ? "Admin de arranque" : (u.invitadoPor ?? "—")}

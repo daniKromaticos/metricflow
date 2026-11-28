@@ -24,6 +24,7 @@ import {
   invitarUsuarioAccion,
 } from "@/lib/admin/acciones";
 import type { UsuarioListado } from "@/lib/admin/tipos";
+import { DialogoInvitar } from "./dialogo-invitar";
 import { FormularioInvitar } from "./formulario-invitar";
 import { TablaUsuarios } from "./tabla-usuarios";
 
@@ -122,6 +123,43 @@ describe("FormularioInvitar", () => {
   });
 });
 
+describe("DialogoInvitar", () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(cleanup);
+
+  it("el botón abre el modal; Cancelar lo cierra", async () => {
+    render(<DialogoInvitar clientes={clientes} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Invitar usuario" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    await waitFor(() => expect(screen.queryByLabelText("Email")).toBeNull());
+  });
+
+  it("tras invitar con éxito se cierra el modal", async () => {
+    vi.mocked(invitarUsuarioAccion).mockResolvedValue({
+      ok: true,
+      correoEnviado: true,
+      vinculada: false,
+    });
+    render(<DialogoInvitar clientes={clientes} />);
+    fireEvent.click(screen.getByRole("button", { name: "Invitar usuario" }));
+    fireEvent.change(await screen.findByLabelText("Email"), {
+      target: { value: "nuevo@agencia.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Enviar invitación" }));
+    await waitFor(() => expect(screen.queryByLabelText("Email")).toBeNull());
+    expect(toast.success).toHaveBeenCalled();
+  });
+
+  it("deshabilitado si falta la clave de Supabase", () => {
+    render(<DialogoInvitar clientes={clientes} deshabilitado />);
+    expect(
+      (screen.getByRole("button", { name: "Invitar usuario" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+});
+
 const base: UsuarioListado = {
   id: "22222222-2222-4222-8222-222222222222",
   email: "ana@agencia.com",
@@ -132,6 +170,7 @@ const base: UsuarioListado = {
   estado: "activo",
   invitadoPor: "admin@agencia.com",
   esArranque: false,
+  ultimaConexion: null,
 };
 
 describe("TablaUsuarios", () => {
@@ -170,6 +209,16 @@ describe("TablaUsuarios", () => {
     expect(screen.getByText("Admin de arranque")).toBeTruthy();
     expect(screen.getByText("Pendiente de aceptar")).toBeTruthy();
     expect(screen.getByText("Desactivado")).toBeTruthy();
+  });
+
+  it("última conexión: fecha en <time> o «Nunca» si no ha entrado", () => {
+    montar([
+      { ...base, ultimaConexion: "2026-11-20T15:30:00.000Z" },
+      { ...base, id: "55555555-5555-4555-8555-555555555555", email: "nuevo@agencia.com" },
+    ]);
+    expect(screen.getByText("Última conexión")).toBeTruthy();
+    expect(document.querySelector('time[datetime="2026-11-20T15:30:00.000Z"]')).toBeTruthy();
+    expect(screen.getByText("Nunca")).toBeTruthy();
   });
 
   it("agencia: «Todas»; cliente: chips y «+N» con el resto en el title", () => {

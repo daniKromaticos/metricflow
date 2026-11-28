@@ -323,7 +323,15 @@ export const SeccionAnuncios = z.object({
 // ---------- Tablero completo ----------
 
 export const TableroCliente = z.object({
-  cliente: z.object({ nombre: z.string(), slug: z.string() }),
+  cliente: z.object({
+    nombre: z.string(),
+    slug: z.string(),
+    /**
+     * Versión del logo del cliente (updated_at ISO) o null si no tiene. La UI lo pide a
+     * /clientes/[slug]/logo?v=<versión>, que comprueba el acceso. Opcional para productores previos.
+     */
+    logoVersion: z.string().nullable().optional(),
+  }),
   periodo: PeriodoComparado,
   actualizacion: ActualizacionFuentes,
   /** Cada sección es null si su fuente no está conectada para el cliente. */

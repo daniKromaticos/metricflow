@@ -1,14 +1,15 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Users } from "lucide-react";
-import { FormularioInvitar } from "@/components/admin/formulario-invitar";
+import { DialogoInvitar } from "@/components/admin/dialogo-invitar";
 import { TablaUsuarios } from "@/components/admin/tabla-usuarios";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { listarClientesAsignables, listarUsuarios } from "@/lib/admin/usuarios";
 import { requireAdmin, SinPermiso, type Usuario } from "@/lib/dal";
 import { env } from "@/lib/env";
+import { BarraCarga } from "@/components/marca/barra-carga";
 
 export const metadata = { title: "Usuarios · MetricFlow" };
 
@@ -55,18 +56,10 @@ async function Contenido() {
       )}
       <Card>
         <CardHeader>
-          <CardTitle>Invitar usuario</CardTitle>
-          <CardDescription>
-            Recibirá un correo para fijar su contraseña. Podrás cambiar sus permisos después.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <FormularioInvitar clientes={clientes} />
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
           <CardTitle>Usuarios con acceso</CardTitle>
+          <CardAction>
+            <DialogoInvitar clientes={clientes} deshabilitado={!env().SUPABASE_SECRET_KEY} />
+          </CardAction>
         </CardHeader>
         <CardContent>
           {usuarios.length === 0 ? (
@@ -74,7 +67,7 @@ async function Contenido() {
               <Users className="size-8 text-muted-foreground" aria-hidden="true" />
               <p className="font-medium">Todavía no hay usuarios</p>
               <p className="text-sm text-muted-foreground">
-                Invita al primero con el formulario de arriba.
+                Invita al primero con el botón «Invitar usuario».
               </p>
             </div>
           ) : (
@@ -89,8 +82,21 @@ async function Contenido() {
 function Cargando() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true">
-      <Skeleton className="h-72 w-full rounded-xl" />
-      <Skeleton className="h-64 w-full rounded-xl" />
+      <BarraCarga />
+      <Card>
+        <CardHeader>
+          <Skeleton className="h-5 w-44" />
+          <CardAction>
+            <Skeleton className="h-8 w-36 rounded-lg" />
+          </CardAction>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          <Skeleton className="h-4 w-full" />
+          {Array.from({ length: 5 }, (_, i) => (
+            <Skeleton key={i} className="h-9 w-full" />
+          ))}
+        </CardContent>
+      </Card>
     </div>
   );
 }

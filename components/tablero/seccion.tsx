@@ -4,6 +4,7 @@ import { PlugZap } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EstadoFuente } from "./distintivos";
+import { BarraCarga } from "@/components/marca/barra-carga";
 
 /** Cabecera de una sección: título, descripción y estado de actualización de sus fuentes. */
 export function EncabezadoSeccion({
@@ -107,6 +108,7 @@ export function SinDatos({ texto = "No hay datos para este periodo." }: { texto?
 export function SeccionCargando() {
   return (
     <div className="flex flex-col gap-6" role="status" aria-label="Cargando datos del tablero">
+      <BarraCarga />
       <div className="flex flex-col gap-2">
         <Skeleton className="h-6 w-64" />
         <Skeleton className="h-4 w-96 max-w-full" />

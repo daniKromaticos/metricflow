@@ -73,6 +73,7 @@ describe("seguridad", () => {
     );
     expect(rows.map((r) => r.relname).sort()).toEqual(
       [
+        "client_logos",
         "client_rule_settings",
         "clients",
         "data_sources",

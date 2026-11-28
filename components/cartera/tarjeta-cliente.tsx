@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ChevronRight, CircleDashed } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Kpi, TableroCliente } from "@/lib/contracts";
+import { LogoCliente } from "@/components/clientes/logo-cliente";
 import { DistintivoDemo } from "@/components/tablero/distintivos";
 import { formatearFechaHora, formatearValor } from "@/components/tablero/formato";
 import { Variacion } from "@/components/tablero/variacion";
@@ -39,7 +40,13 @@ export function TarjetaCliente({ tablero }: { tablero: TableroCliente }) {
       className="group flex h-full flex-col gap-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10 transition-colors outline-none hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
+        <LogoCliente
+          nombre={cliente.nombre}
+          slug={cliente.slug}
+          logoVersion={cliente.logoVersion}
+          tamano="sm"
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-base font-semibold tracking-tight">{cliente.nombre}</h2>
             {esDemo ? <DistintivoDemo /> : null}

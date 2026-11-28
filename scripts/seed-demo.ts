@@ -15,7 +15,12 @@ async function main() {
   if (!url) throw new Error("Falta DATABASE_URL en .env.local.");
 
   const local = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
-  const cliente = postgres(url, { prepare: false, max: 1, ssl: local ? undefined : "require" });
+  const cliente = postgres(url, {
+    prepare: false,
+    max: 1,
+    max_pipeline: 1,
+    ssl: local ? undefined : "require",
+  });
   try {
     const baseDeDatos = drizzle(cliente, { schema }) as unknown as BaseDeDatos;
     await altaClienteDemo(baseDeDatos);

@@ -5,10 +5,7 @@ import { formatearFechaHora } from "./formato";
 /** Distintivo visible en la cabecera cuando el tablero sale de la fuente demo. */
 export function DistintivoDemo() {
   return (
-    <Badge
-      variant="outline"
-      className="h-6 gap-1.5 border-amber-600/50 px-2 text-amber-800 dark:text-amber-300"
-    >
+    <Badge variant="outline" className="h-6 gap-1.5 border-aviso/50 px-2 text-aviso">
       <FlaskConical aria-hidden="true" />
       Datos de ejemplo
     </Badge>

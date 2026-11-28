@@ -15,6 +15,8 @@ export type UsuarioListado = {
   invitadoPor: string | null;
   /** Email de ALLOWED_EMAILS: admin de arranque, solo lectura en el panel. */
   esArranque: boolean;
+  /** Último inicio de sesión (ISO 8601, de auth.users.last_sign_in_at); null si nunca entró. */
+  ultimaConexion: string | null;
 };
 
 /** Cliente (no archivado) al que se puede asignar un usuario de rol cliente. */

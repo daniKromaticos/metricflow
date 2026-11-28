@@ -38,3 +38,19 @@ describe("TarjetaCliente sin resumen (recortado por permisos)", () => {
     expect(salida).toContain("Entra para ver las secciones disponibles");
   });
 });
+
+describe("TarjetaCliente: logo", () => {
+  it("con logo lo muestra en pequeño y sin logo usa el monograma", () => {
+    const con = html({
+      ...tableroEjemplo,
+      cliente: { ...tableroEjemplo.cliente, logoVersion: "v1" },
+    });
+    expect(con).toContain(`alt="Logo de ${tableroEjemplo.cliente.nombre}"`);
+    expect(con).toContain('height="28"');
+    const sin = html({
+      ...tableroEjemplo,
+      cliente: { ...tableroEjemplo.cliente, logoVersion: null },
+    });
+    expect(sin).not.toContain("<img");
+  });
+});

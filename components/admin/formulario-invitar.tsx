@@ -14,7 +14,17 @@ import { type ValorAcceso, validarAcceso } from "./etiquetas";
 const INICIAL: ValorAcceso = { rol: "equipo", clienteId: null, secciones: [] };
 
 /** Invita a un usuario por correo, con su rol y (si es cliente) su cliente y secciones. */
-export function FormularioInvitar({ clientes }: { clientes: ClienteAsignable[] }) {
+export function FormularioInvitar({
+  clientes,
+  alInvitar,
+  alCancelar,
+}: {
+  clientes: ClienteAsignable[];
+  /** Se llama tras una invitación correcta (p. ej. para cerrar el modal). */
+  alInvitar?: () => void;
+  /** Si se pasa, muestra un botón «Cancelar». */
+  alCancelar?: () => void;
+}) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [acceso, setAcceso] = useState<ValorAcceso>(INICIAL);
@@ -46,6 +56,7 @@ export function FormularioInvitar({ clientes }: { clientes: ClienteAsignable[] }
       setEmail("");
       setAcceso(INICIAL);
       router.refresh();
+      alInvitar?.();
     });
   }
 
@@ -61,7 +72,7 @@ export function FormularioInvitar({ clientes }: { clientes: ClienteAsignable[] }
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           disabled={enviando}
-          className="h-9 sm:max-w-sm"
+          className="h-9 w-full"
         />
       </div>
       <CamposAcceso
@@ -71,17 +82,22 @@ export function FormularioInvitar({ clientes }: { clientes: ClienteAsignable[] }
         clientes={clientes}
         deshabilitado={enviando}
       />
-      <div className="flex flex-wrap items-center gap-3">
+      <div aria-live="polite">
+        {errorFormulario ? (
+          <p role="alert" className="text-sm text-destructive">
+            {errorFormulario}
+          </p>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {alCancelar ? (
+          <Button type="button" variant="outline" onClick={alCancelar} disabled={enviando}>
+            Cancelar
+          </Button>
+        ) : null}
         <Button type="submit" disabled={enviando}>
           {enviando ? "Enviando…" : "Enviar invitación"}
         </Button>
-        <div aria-live="polite">
-          {errorFormulario ? (
-            <p role="alert" className="text-sm text-destructive">
-              {errorFormulario}
-            </p>
-          ) : null}
-        </div>
       </div>
     </form>
   );

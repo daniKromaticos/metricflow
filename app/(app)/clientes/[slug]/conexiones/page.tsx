@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { TarjetaLogo, TarjetaLogoCargando } from "@/components/conexiones/tarjeta-logo";
 import { FormularioGa4 } from "@/components/conexiones/formulario-ga4";
 import { TarjetaGa4, TarjetaGa4Cargando } from "@/components/conexiones/tarjeta-ga4";
 import { FormularioMetaAds } from "@/components/conexiones/formulario-meta-ads";
 import { TarjetaMetaAds, TarjetaMetaAdsCargando } from "@/components/conexiones/tarjeta-meta-ads";
+import { obtenerEstadoLogoPorSlug } from "@/lib/clientes/logo";
 import { requireAgencia, SinPermiso } from "@/lib/dal";
 import { listarPropiedadesGa4 } from "@/lib/sources/acciones-ga4";
 import { listarCuentasMetaAds } from "@/lib/sources/acciones-meta-ads";
@@ -51,6 +53,9 @@ function Contenido({ params }: { params: Promise<{ slug: string }> }) {
       </div>
       <Suspense fallback={<TarjetaGa4Cargando />}>
         <ContenidoGa4 params={params} />
+      </Suspense>
+      <Suspense fallback={<TarjetaLogoCargando />}>
+        <ContenidoLogo params={params} />
       </Suspense>
       <Suspense fallback={<TarjetaMetaAdsCargando />}>
         <ContenidoMetaAds params={params} />
@@ -110,5 +115,20 @@ async function ContenidoMetaAds({ params }: { params: Promise<{ slug: string }> 
         errorCuentas={respuesta.ok ? null : respuesta.mensaje}
       />
     </TarjetaMetaAds>
+  );
+}
+
+async function ContenidoLogo({ params }: { params: Promise<{ slug: string }> }) {
+  await exigirAgencia();
+  const { slug } = await params;
+  const estado = await obtenerEstadoLogoPorSlug(slug);
+  if (!estado) notFound();
+  return (
+    <TarjetaLogo
+      clientId={estado.clientId}
+      slug={slug}
+      nombre={estado.nombre}
+      logoVersion={estado.logoVersion}
+    />
   );
 }

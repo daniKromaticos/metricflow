@@ -30,7 +30,7 @@ beforeAll(async () => {
     CREATE SCHEMA vault;
     CREATE TABLE vault.secrets (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), secret text NOT NULL);
     CREATE SCHEMA auth;
-    CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz, raw_app_meta_data jsonb);
+    CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz, raw_app_meta_data jsonb, last_sign_in_at timestamptz);
   `);
   await migrate(baseDeDatos, { migrationsFolder: join(__dirname, "../../db/migrations") });
 });
@@ -432,19 +432,25 @@ describe("listarUsuarios", () => {
       },
     ]);
     await pg.exec(`
-      INSERT INTO auth.users (id, email, email_confirmed_at) VALUES
-        ('${pendiente}', 'lista-pend@agencia.com', NULL),
-        ('${activo}', 'lista-act@marca.com', now())`);
+      INSERT INTO auth.users (id, email, email_confirmed_at, last_sign_in_at) VALUES
+        ('${pendiente}', 'lista-pend@agencia.com', NULL, NULL),
+        ('${activo}', 'lista-act@marca.com', now(), '2026-11-20T15:30:00Z'),
+        ('${uuid()}', 'Root-Lista@agencia.com', now(), '2026-11-21T08:00:00Z')`);
     const lista = await listarUsuarios(baseDeDatos, ["root-lista@agencia.com"]);
     expect(lista[0]).toMatchObject({
       email: "root-lista@agencia.com",
       esArranque: true,
       id: null,
       rol: "admin",
+      ultimaConexion: "2026-11-21T08:00:00.000Z",
     });
-    expect(lista.find((u) => u.id === pendiente)?.estado).toBe("pendiente");
+    expect(lista.find((u) => u.id === pendiente)).toMatchObject({
+      estado: "pendiente",
+      ultimaConexion: null,
+    });
     expect(lista.find((u) => u.id === activo)).toMatchObject({
       estado: "activo",
+      ultimaConexion: "2026-11-20T15:30:00.000Z",
       clienteNombre: c.name,
       secciones: ["seo"],
     });

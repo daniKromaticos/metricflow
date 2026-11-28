@@ -2,9 +2,8 @@
 
 import { z } from "zod";
 import { db } from "@/db";
-import { updateTag } from "next/cache";
+import { refresh } from "next/cache";
 import { requireAgencia } from "@/lib/dal";
-import { etiquetaTableroCliente } from "@/lib/etiquetas-cache";
 import { crearFuenteGa4 } from "./ga4";
 import { ErrorGa4 } from "./ga4-errores";
 import { datosParaLog, type ResultadoSincronizacion, sincronizarGa4 } from "./ga4-sync";
@@ -50,7 +49,7 @@ export async function sincronizarClienteGa4(
       fuente: crearFuenteGa4(),
       baseDeDatos: db(),
     });
-    updateTag(etiquetaTableroCliente(clientId));
+    refresh();
     return { ok: true, ...resultado };
   } catch (error) {
     return aFallo(error);
@@ -92,7 +91,7 @@ export async function conectarPropiedadGa4(
       propiedadId: entrada.propiedadId,
       baseDeDatos: db(),
     });
-    updateTag(etiquetaTableroCliente(entrada.clientId));
+    refresh();
     return { ok: true, cambio };
   } catch (error) {
     return aFallo(error);
