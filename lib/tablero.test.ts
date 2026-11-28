@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { TableroCliente } from "@/lib/contracts";
+import { SECCIONES_TABLERO, type SeccionTablero, TableroCliente } from "@/lib/contracts";
+import type { Usuario } from "@/lib/dal";
 import { calcularPeriodo } from "@/lib/rules/periodos";
-import { momentoDelTablero, rangoDelTablero, tableroDesdeDemo } from "./tablero";
+import { momentoDelTablero, rangoDelTablero, recortarTablero, tableroDesdeDemo } from "./tablero";
 
 const ahora = new Date("2026-11-26T12:00:00Z");
 
@@ -29,9 +30,9 @@ describe("tableroDesdeDemo", () => {
     expect(tablero.trafico).not.toBeNull();
     expect(tablero.tendencias).not.toBeNull();
     expect(tablero.geo).not.toBeNull();
-    expect(tablero.resumen.kpis.clicsOrganicos.valor).toBeGreaterThan(0);
-    expect(tablero.resumen.kpis.clicsOrganicos.anterior).not.toBeNull();
-    expect(tablero.resumen.evolucion.length).toBeGreaterThan(0);
+    expect(tablero.resumen!.kpis.clicsOrganicos.valor).toBeGreaterThan(0);
+    expect(tablero.resumen!.kpis.clicsOrganicos.anterior).not.toBeNull();
+    expect(tablero.resumen!.evolucion.length).toBeGreaterThan(0);
   }, 20_000);
 
   it("es determinista: el mismo día da el mismo tablero", async () => {
@@ -56,4 +57,52 @@ describe("momentoDelTablero", () => {
       new Date("2026-11-26T10:00:00.000Z"),
     );
   });
+});
+
+describe("recortarTablero", () => {
+  const CLIENTE = "0b7e1c2d-3f4a-4b5c-9d6e-7f8a9b0c1d2e";
+  const cliente = (secciones: SeccionTablero[]): Usuario => ({
+    id: "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5",
+    email: "maria@beco.com",
+    rol: "cliente",
+    clienteId: CLIENTE,
+    secciones,
+  });
+  const demo = () =>
+    tableroDesdeDemo({ cliente: { nombre: "B", slug: "b" }, escenario: "beco", ahora });
+
+  it("la agencia ve el tablero completo", async () => {
+    const tablero = await demo();
+    const admin: Usuario = {
+      id: "u1",
+      email: "ana@agencia.com",
+      rol: "admin",
+      clienteId: null,
+      secciones: [...SECCIONES_TABLERO],
+    };
+    expect(recortarTablero(tablero, admin)).toBe(tablero);
+  }, 20_000);
+
+  it("un cliente solo recibe sus secciones; el resto sale null, también su fecha", async () => {
+    const recortado = recortarTablero(await demo(), cliente(["trafico"]));
+    expect(recortado.trafico).not.toBeNull();
+    expect(recortado.resumen).toBeNull();
+    expect(recortado.seo).toBeNull();
+    expect(recortado.tendencias).toBeNull();
+    expect(recortado.geo).toBeNull();
+    expect(recortado.anuncios).toBeNull();
+    expect(recortado.actualizacion.ga4).not.toBeNull();
+    expect(recortado.actualizacion.gsc).toBeNull();
+    expect(recortado.actualizacion.trends).toBeNull();
+    expect(recortado.actualizacion.geo).toBeNull();
+    expect(TableroCliente.safeParse(recortado).success).toBe(true);
+  }, 20_000);
+
+  it("con Resumen conserva las fechas de las fuentes que usa el Resumen", async () => {
+    const recortado = recortarTablero(await demo(), cliente(["resumen"]));
+    expect(recortado.resumen).not.toBeNull();
+    expect(recortado.seo).toBeNull();
+    expect(recortado.actualizacion.gsc).not.toBeNull();
+    expect(recortado.actualizacion.trends).toBeNull();
+  }, 20_000);
 });

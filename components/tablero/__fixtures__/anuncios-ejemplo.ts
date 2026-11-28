@@ -14,7 +14,7 @@ function kpi(
   return { etiqueta, valor, anterior, variacion, formato, mejorSiBaja };
 }
 
-const MESES = tableroEjemplo.resumen.evolucion[0]!.puntos.map((p) => p.mes);
+const MESES = (tableroEjemplo.resumen?.evolucion[0]?.puntos ?? []).map((p) => p.mes);
 
 function serie(
   clave: string,

@@ -15,10 +15,23 @@ import { RejillaKpis } from "./tarjeta-kpi";
 const SIN_VALOR = "—";
 
 /** 6. Anuncios (Meta Ads): inversión, resultados y campañas. */
-export function SeccionAnuncios({ tablero }: { tablero: TableroCliente }) {
+export function SeccionAnuncios({
+  tablero,
+  puedeConectar = true,
+}: {
+  tablero: TableroCliente;
+  puedeConectar?: boolean;
+}) {
   const { anuncios, periodo, actualizacion, cliente } = tablero;
   if (!anuncios) {
-    return <SeccionSinConectar titulo="Anuncios" fuente="Meta Ads" slugCliente={cliente.slug} />;
+    return (
+      <SeccionSinConectar
+        titulo="Anuncios"
+        fuente="Meta Ads"
+        slugCliente={puedeConectar ? cliente.slug : undefined}
+        paraCliente={!puedeConectar}
+      />
+    );
   }
   const k = anuncios.kpis;
   const { moneda } = anuncios;

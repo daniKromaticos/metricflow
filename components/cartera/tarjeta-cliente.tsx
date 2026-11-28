@@ -23,9 +23,9 @@ const FUENTES = [
 export function TarjetaCliente({ tablero }: { tablero: TableroCliente }) {
   const { cliente, resumen, actualizacion, periodo, esDemo } = tablero;
   const conectadas = FUENTES.filter((f) => actualizacion[f.clave] != null);
-  const k = resumen.kpis;
+  const k = resumen?.kpis ?? null;
   const serie =
-    conectadas.length === 0
+    !resumen || conectadas.length === 0
       ? null
       : (resumen.evolucion.find((s) => s.clave === "clics") ?? resumen.evolucion[0] ?? null);
   const ultima = conectadas
@@ -65,13 +65,17 @@ export function TarjetaCliente({ tablero }: { tablero: TableroCliente }) {
           <CircleDashed className="size-4 shrink-0" aria-hidden="true" />
           Ninguna fuente conectada. Abre el cliente para conectar Analytics o Search Console.
         </div>
-      ) : (
+      ) : k ? (
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
           <Indicador kpi={k.clicsOrganicos} />
           <Indicador kpi={k.sesionesOrganicas} />
           <Indicador kpi={k.posicionMedia} />
           <Indicador kpi={k.visibilidadIa} />
         </dl>
+      ) : (
+        <p className="flex-1 text-sm text-muted-foreground">
+          Entra para ver las secciones disponibles.
+        </p>
       )}
 
       <div className="mt-auto flex items-center justify-between gap-3 border-t pt-3">

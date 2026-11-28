@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { SECCIONES_TABLERO } from "@/lib/contracts/acceso";
 import {
   type ClaimsSesion,
   esRutaPublica,
+  esAgencia,
   evaluarSesion,
+  type FilaUsuario,
+  puedeVerCliente,
+  puedeVerSeccion,
+  resolverAcceso,
   rutaSegura,
   vieneDeEnlaceReciente,
 } from "./autorizacion";
@@ -18,44 +24,129 @@ const sesionEmail = (extra: ClaimsSesion = {}): ClaimsSesion => ({
 
 describe("evaluarSesion", () => {
   it("deja entrar a una cuenta de email en la allowlist", () => {
-    expect(evaluarSesion(sesionEmail({ email: "  Ana@Agencia.COM " }), allowlist)).toEqual({
+    expect(
+      evaluarSesion(sesionEmail({ email: "  Ana@Agencia.COM " }), null, allowlist, true),
+    ).toEqual({
       estado: "ok",
-      usuario: { id: "u1", email: "ana@agencia.com" },
+      usuario: {
+        id: "u1",
+        email: "ana@agencia.com",
+        rol: "admin",
+        clienteId: null,
+        secciones: [...SECCIONES_TABLERO],
+      },
     });
   });
 
   it.each([[null], [undefined], [{}], [{ email: "ana@agencia.com" }]])(
     "sin sub no hay sesión (%o)",
     (claims) => {
-      expect(evaluarSesion(claims, allowlist)).toEqual({ estado: "sin-sesion" });
+      expect(evaluarSesion(claims, null, allowlist, true)).toEqual({ estado: "sin-sesion" });
     },
   );
 
   it("rechaza emails fuera de la allowlist", () => {
-    expect(evaluarSesion(sesionEmail({ email: "intruso@gmail.com" }), allowlist).estado).toBe(
-      "no-autorizado",
-    );
+    expect(
+      evaluarSesion(sesionEmail({ email: "intruso@gmail.com" }), null, allowlist, true).estado,
+    ).toBe("no-autorizado");
   });
 
   it("rechaza cuentas creadas con OAuth", () => {
     const claims = sesionEmail({ app_metadata: { provider: "google", providers: ["google"] } });
-    expect(evaluarSesion(claims, allowlist).estado).toBe("no-autorizado");
+    expect(evaluarSesion(claims, null, allowlist, true).estado).toBe("no-autorizado");
   });
 
   it("rechaza una cuenta de email con un proveedor OAuth vinculado", () => {
     const claims = sesionEmail({
       app_metadata: { provider: "email", providers: ["email", "google"] },
     });
-    expect(evaluarSesion(claims, allowlist).estado).toBe("no-autorizado");
+    expect(evaluarSesion(claims, null, allowlist, true).estado).toBe("no-autorizado");
   });
 
   it("rechaza sesiones sin email o sin app_metadata", () => {
-    expect(evaluarSesion(sesionEmail({ email: undefined }), allowlist).estado).toBe(
+    expect(evaluarSesion(sesionEmail({ email: undefined }), null, allowlist, true).estado).toBe(
       "no-autorizado",
     );
-    expect(evaluarSesion(sesionEmail({ app_metadata: undefined }), allowlist).estado).toBe(
-      "no-autorizado",
+    expect(
+      evaluarSesion(sesionEmail({ app_metadata: undefined }), null, allowlist, true).estado,
+    ).toBe("no-autorizado");
+  });
+});
+
+describe("evaluarSesion: email confirmado", () => {
+  it("sin email confirmado no entra, ni siquiera un email de ALLOWED_EMAILS", () => {
+    expect(evaluarSesion(sesionEmail(), null, allowlist, false)).toEqual({
+      estado: "no-autorizado",
+    });
+    expect(evaluarSesion(sesionEmail(), null, allowlist)).toEqual({ estado: "no-autorizado" });
+  });
+});
+
+describe("resolverAcceso y permisos", () => {
+  const ID = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
+  const CLIENTE = "0b7e1c2d-3f4a-4b5c-9d6e-7f8a9b0c1d2e";
+  const OTRO = "1c8f2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e6";
+  const identidad = { id: ID, email: "maria@beco.com" };
+  const fila = (extra: Partial<FilaUsuario> = {}): FilaUsuario => ({
+    id: ID,
+    email: "maria@beco.com",
+    rol: "cliente",
+    clientId: CLIENTE,
+    secciones: ["resumen", "trafico"],
+    activo: true,
+    ...extra,
+  });
+
+  it("un cliente activo entra solo con su workspace y sus secciones", () => {
+    const usuario = resolverAcceso(identidad, fila(), allowlist);
+    expect(usuario).toEqual({
+      id: ID,
+      email: "maria@beco.com",
+      rol: "cliente",
+      clienteId: CLIENTE,
+      secciones: ["resumen", "trafico"],
+    });
+    expect(puedeVerCliente(usuario!, CLIENTE)).toBe(true);
+    expect(puedeVerCliente(usuario!, OTRO)).toBe(false);
+    expect(puedeVerSeccion(usuario!, "trafico")).toBe(true);
+    expect(puedeVerSeccion(usuario!, "anuncios")).toBe(false);
+    expect(esAgencia(usuario!)).toBe(false);
+  });
+
+  it("el equipo de la agencia ve todos los clientes y secciones", () => {
+    const usuario = resolverAcceso(
+      identidad,
+      fila({ rol: "equipo", clientId: null, secciones: [] }),
+      allowlist,
     );
+    expect(usuario?.rol).toBe("equipo");
+    expect(esAgencia(usuario!)).toBe(true);
+    expect(puedeVerCliente(usuario!, OTRO)).toBe(true);
+    expect(puedeVerSeccion(usuario!, "anuncios")).toBe(true);
+  });
+
+  it.each([
+    ["desactivado", fila({ activo: false })],
+    ["otro id", fila({ id: OTRO })],
+    ["otro email", fila({ email: "otra@beco.com" })],
+    ["cliente sin workspace", fila({ clientId: null })],
+    ["cliente sin secciones", fila({ secciones: [] })],
+    ["sección desconocida", fila({ secciones: ["resumen", "conexiones"] })],
+  ])("niega el acceso: %s", (_caso, f) => {
+    expect(resolverAcceso(identidad, f, allowlist)).toBeNull();
+  });
+
+  it("sin fila y fuera de ALLOWED_EMAILS no entra", () => {
+    expect(resolverAcceso(identidad, null, allowlist)).toBeNull();
+  });
+
+  it("ALLOWED_EMAILS es admin de arranque aunque su fila diga otra cosa", () => {
+    const usuario = resolverAcceso(
+      { id: ID, email: "ana@agencia.com" },
+      fila({ email: "ana@agencia.com", activo: false }),
+      allowlist,
+    );
+    expect(usuario?.rol).toBe("admin");
   });
 });
 

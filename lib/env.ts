@@ -33,6 +33,11 @@ export const serverEnvSchema = publicEnvSchema.extend({
   // Allowlist del equipo de la agencia (la usa lib/dal.ts; comparar en minúsculas).
   ALLOWED_EMAILS: listaDeEmails,
 
+  // Clave secreta de Supabase (sb_secret_…): SOLO para lib/supabase/admin.ts (invitar,
+  // desactivar usuarios). Salta RLS y todo permiso: nunca en el navegador ni en logs.
+  // Opcional: sin ella el panel de administración no puede invitar.
+  SUPABASE_SECRET_KEY: z.string().min(20, "clave secreta de Supabase demasiado corta").optional(),
+
   // Claude API. Opcional hasta la Fase 5; lib/ai exige su presencia al usarla.
   ANTHROPIC_API_KEY: z.string().startsWith("sk-ant-").optional(),
 

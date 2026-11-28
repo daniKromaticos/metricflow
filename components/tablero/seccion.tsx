@@ -39,11 +39,14 @@ export function SeccionSinConectar({
   titulo,
   fuente,
   slugCliente,
+  paraCliente = false,
 }: {
   titulo: string;
   fuente: string;
   /** Si se pasa, enlaza a la pantalla de Conexiones del cliente. */
   slugCliente?: string;
+  /** Usuario cliente: sin enlace a Conexiones y con un mensaje que no le pide hacer nada. */
+  paraCliente?: boolean;
 }) {
   return (
     <section aria-labelledby="titulo-sin-conectar" className="flex flex-col gap-4">
@@ -55,8 +58,9 @@ export function SeccionSinConectar({
           <PlugZap className="size-8 text-muted-foreground" aria-hidden="true" />
           <p className="font-medium">Sin conectar</p>
           <p className="max-w-md text-sm text-muted-foreground">
-            {fuente} todavía no está conectada para este cliente, por eso no hay datos que mostrar
-            en esta sección.
+            {paraCliente
+              ? "Esta fuente aún no está conectada. Tu agencia te avisará cuando esté lista."
+              : `${fuente} todavía no está conectada para este cliente, por eso no hay datos que mostrar en esta sección.`}
           </p>
           {slugCliente ? (
             <Link

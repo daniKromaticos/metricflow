@@ -22,10 +22,23 @@ import { EncabezadoSeccion, Panel, SeccionSinConectar, SinDatos } from "./seccio
 import { RejillaKpis } from "./tarjeta-kpi";
 
 /** 2. Posicionamiento en Google (Search Console). */
-export function SeccionSeo({ tablero }: { tablero: TableroCliente }) {
+export function SeccionSeo({
+  tablero,
+  puedeConectar = true,
+}: {
+  tablero: TableroCliente;
+  puedeConectar?: boolean;
+}) {
   const { seo, periodo, actualizacion } = tablero;
   if (!seo)
-    return <SeccionSinConectar titulo="Posicionamiento en Google" fuente="Search Console" />;
+    return (
+      <SeccionSinConectar
+        titulo="Posicionamiento en Google"
+        fuente="Search Console"
+        slugCliente={puedeConectar ? tablero.cliente.slug : undefined}
+        paraCliente={!puedeConectar}
+      />
+    );
   const k = seo.kpis;
   return (
     <section aria-labelledby="titulo-seo" className="flex flex-col gap-6">

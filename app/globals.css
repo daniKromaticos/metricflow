@@ -137,5 +137,8 @@
   }
   html {
     @apply font-sans;
+    /* Reserva siempre el hueco de la barra de scroll: al cargar datos y aparecer la barra,
+       el contenido no salta hacia un lado. */
+    scrollbar-gutter: stable;
   }
 }

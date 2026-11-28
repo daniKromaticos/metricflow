@@ -1,11 +1,30 @@
 import type { TableroCliente } from "@/lib/contracts";
 import { GraficosEvolucion } from "./graficos-evolucion";
-import { EncabezadoSeccion } from "./seccion";
+import { EncabezadoSeccion, SeccionSinConectar } from "./seccion";
 import { RejillaKpis } from "./tarjeta-kpi";
 
-/** 1. Resumen SEO & GEO. Siempre hay datos de resumen; cada fuente muestra su estado. */
-export function SeccionResumen({ tablero }: { tablero: TableroCliente }) {
+/**
+ * 1. Resumen SEO & GEO. Cada fuente muestra su estado. `resumen` es null solo si el usuario
+ * no tiene permiso (el servidor lo recorta): las páginas ya responden 404/redirigen antes.
+ */
+export function SeccionResumen({
+  tablero,
+  puedeConectar = true,
+}: {
+  tablero: TableroCliente;
+  puedeConectar?: boolean;
+}) {
   const { resumen, periodo, actualizacion } = tablero;
+  if (!resumen) {
+    return (
+      <SeccionSinConectar
+        titulo="Resumen SEO & GEO"
+        fuente="Las fuentes de datos"
+        slugCliente={puedeConectar ? tablero.cliente.slug : undefined}
+        paraCliente={!puedeConectar}
+      />
+    );
+  }
   const k = resumen.kpis;
   return (
     <section aria-labelledby="titulo-resumen" className="flex flex-col gap-6">

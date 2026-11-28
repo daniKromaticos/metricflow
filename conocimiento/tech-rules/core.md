@@ -24,3 +24,7 @@ Una línea por lección no obvia. Formato: `- AAAA-MM-DD · lección (contexto b
 - 2026-11-26 · Para no revelar por latencia si un email existe, el trabajo lento (enviar correo) va en after() de next/server; el cliente de Supabase se crea antes, porque cookies() no está disponible tras responder
 - 2026-11-26 · Si un enlace de Supabase llega a la app como /login#access_token=…&type=recovery, la plantilla de correo NO se guardó: usa {{ .ConfirmationURL }} (flujo implícito). Ese fragmento contiene tokens válidos: nunca pegarlo en tickets ni chats
 - 2026-11-26 · Tras verifyOtp (enlace de correo) GoTrue emite amr: [{ method: "otp", timestamp }] (verificado con un JWT real)
+- 2026-11-27 · Un dato que el usuario no puede ver no debe salir del servidor: recortar en lib/tablero.ts, no ocultar en la UI.
+- 2026-11-27 · Otro workspace responde 404, nunca 403: no revelar qué clientes existen.
+- 2026-11-27 · 'use cache' de datos compartidos entre usuarios solo con el dato COMPLETO por cliente y la autorización y el recorte FUERA de la función cacheada, en cada request; invalidar con updateTag(etiqueta) desde las Server Actions que escriben
+- 2026-11-27 · Sin SMTP, el correo de serie de Supabase solo llega a miembros de la organización y las plantillas personalizadas pueden no aplicarse: para dar acceso, generateLink + hashed_token hacia /confirmar (nunca la action_link, que usa el flujo implícito)

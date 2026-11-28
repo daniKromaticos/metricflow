@@ -3,7 +3,9 @@
 import { z } from "zod";
 import { db } from "@/db";
 import { MetaCuentaId, type MetaCuentaPublicitaria } from "@/lib/contracts";
-import { requireUser } from "@/lib/dal";
+import { updateTag } from "next/cache";
+import { requireAgencia } from "@/lib/dal";
+import { etiquetaTableroCliente } from "@/lib/etiquetas-cache";
 import { crearFuenteMetaAds } from "./meta-ads";
 import { conectarCuenta } from "./meta-ads-conexion";
 import { ErrorMetaAds } from "./meta-ads-errores";
@@ -43,8 +45,8 @@ function aFallo(error: unknown): { ok: false; mensaje: string } {
 export async function listarCuentasMetaAds(): Promise<
   Resultado<{ cuentas: MetaCuentaPublicitaria[] }>
 > {
-  // Fuera del try: requireUser() redirige lanzando una excepción que Next debe ver.
-  await requireUser();
+  // Fuera del try: requireAgencia() redirige (o lanza SinPermiso) lanzando una excepción que Next debe ver.
+  await requireAgencia();
   try {
     return { ok: true, cuentas: await crearFuenteMetaAds().listarCuentas() };
   } catch (error) {
@@ -59,7 +61,7 @@ export async function conectarCuentaMetaAds(
   clientId: string,
   cuentaId: string,
 ): Promise<Resultado<{ cambio: "nueva" | "cambiada" | "sin_cambios" | "reactivada" }>> {
-  await requireUser();
+  await requireAgencia();
   try {
     const entrada = EntradaConexion.parse({ clientId, cuentaId });
     const cuentas = await crearFuenteMetaAds().listarCuentas();
@@ -74,6 +76,7 @@ export async function conectarCuentaMetaAds(
       cuentaId: entrada.cuentaId,
       baseDeDatos: db(),
     });
+    updateTag(etiquetaTableroCliente(entrada.clientId));
     return { ok: true, cambio };
   } catch (error) {
     return aFallo(error);
@@ -84,13 +87,14 @@ export async function conectarCuentaMetaAds(
 export async function sincronizarClienteMetaAds(
   clientId: string,
 ): Promise<Resultado<ResultadoSincronizacionMetaAds>> {
-  await requireUser();
+  await requireAgencia();
   try {
     const resultado = await sincronizarMetaAds({
       clientId: ClientId.parse(clientId),
       fuente: crearFuenteMetaAds(),
       baseDeDatos: db(),
     });
+    updateTag(etiquetaTableroCliente(clientId));
     return { ok: true, ...resultado };
   } catch (error) {
     return aFallo(error);

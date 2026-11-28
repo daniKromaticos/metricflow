@@ -29,3 +29,12 @@ describe("TarjetaCliente (cartera del inicio)", () => {
     expect(salida).toContain("Sin datos todavía");
   });
 });
+
+describe("TarjetaCliente sin resumen (recortado por permisos)", () => {
+  it("no pinta KPIs ni falla", () => {
+    const salida = html({ ...tableroEjemplo, resumen: null });
+    expect(salida).toContain(tableroEjemplo.cliente.nombre);
+    expect(salida).not.toContain("Clics orgánicos");
+    expect(salida).toContain("Entra para ver las secciones disponibles");
+  });
+});
