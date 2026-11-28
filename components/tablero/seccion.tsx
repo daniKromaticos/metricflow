@@ -1,8 +1,10 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { PlugZap } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EstadoFuente } from "./distintivos";
+import { BarraCarga } from "@/components/marca/barra-carga";
 
 /** Cabecera de una sección: título, descripción y estado de actualización de sus fuentes. */
 export function EncabezadoSeccion({
@@ -34,7 +36,19 @@ export function EncabezadoSeccion({
 }
 
 /** Estado vacío: la fuente de la sección no está conectada para este cliente. */
-export function SeccionSinConectar({ titulo, fuente }: { titulo: string; fuente: string }) {
+export function SeccionSinConectar({
+  titulo,
+  fuente,
+  slugCliente,
+  paraCliente = false,
+}: {
+  titulo: string;
+  fuente: string;
+  /** Si se pasa, enlaza a la pantalla de Conexiones del cliente. */
+  slugCliente?: string;
+  /** Usuario cliente: sin enlace a Conexiones y con un mensaje que no le pide hacer nada. */
+  paraCliente?: boolean;
+}) {
   return (
     <section aria-labelledby="titulo-sin-conectar" className="flex flex-col gap-4">
       <h2 id="titulo-sin-conectar" className="text-xl font-semibold tracking-tight">
@@ -45,9 +59,18 @@ export function SeccionSinConectar({ titulo, fuente }: { titulo: string; fuente:
           <PlugZap className="size-8 text-muted-foreground" aria-hidden="true" />
           <p className="font-medium">Sin conectar</p>
           <p className="max-w-md text-sm text-muted-foreground">
-            {fuente} todavía no está conectada para este cliente, por eso no hay datos que mostrar
-            en esta sección.
+            {paraCliente
+              ? "Esta fuente aún no está conectada. Tu agencia te avisará cuando esté lista."
+              : `${fuente} todavía no está conectada para este cliente, por eso no hay datos que mostrar en esta sección.`}
           </p>
+          {slugCliente ? (
+            <Link
+              href={`/clientes/${slugCliente}/conexiones`}
+              className="text-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              Ir a Conexiones
+            </Link>
+          ) : null}
         </CardContent>
       </Card>
     </section>
@@ -85,6 +108,7 @@ export function SinDatos({ texto = "No hay datos para este periodo." }: { texto?
 export function SeccionCargando() {
   return (
     <div className="flex flex-col gap-6" role="status" aria-label="Cargando datos del tablero">
+      <BarraCarga />
       <div className="flex flex-col gap-2">
         <Skeleton className="h-6 w-64" />
         <Skeleton className="h-4 w-96 max-w-full" />

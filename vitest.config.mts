@@ -17,5 +17,8 @@ export default defineConfig({
     environment: "node",
     include: ["**/*.test.{ts,tsx}"],
     exclude: ["node_modules/**", ".next/**"],
+    // Las suites con PGlite aplican TODAS las migraciones en su beforeAll; en paralelo
+    // (una por worker) superan los 10 s por defecto en máquinas lentas o en CI.
+    hookTimeout: 60_000,
   },
 });

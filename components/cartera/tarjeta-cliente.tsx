@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ChevronRight, CircleDashed } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Kpi, TableroCliente } from "@/lib/contracts";
+import { LogoCliente } from "@/components/clientes/logo-cliente";
 import { DistintivoDemo } from "@/components/tablero/distintivos";
 import { formatearFechaHora, formatearValor } from "@/components/tablero/formato";
 import { Variacion } from "@/components/tablero/variacion";
@@ -12,6 +13,7 @@ const FUENTES = [
   { clave: "ga4", nombre: "Analytics" },
   { clave: "trends", nombre: "Trends" },
   { clave: "geo", nombre: "GEO" },
+  { clave: "metaAds", nombre: "Meta Ads" },
 ] as const;
 
 /**
@@ -21,14 +23,14 @@ const FUENTES = [
  */
 export function TarjetaCliente({ tablero }: { tablero: TableroCliente }) {
   const { cliente, resumen, actualizacion, periodo, esDemo } = tablero;
-  const conectadas = FUENTES.filter((f) => actualizacion[f.clave] !== null);
-  const k = resumen.kpis;
+  const conectadas = FUENTES.filter((f) => actualizacion[f.clave] != null);
+  const k = resumen?.kpis ?? null;
   const serie =
-    conectadas.length === 0
+    !resumen || conectadas.length === 0
       ? null
       : (resumen.evolucion.find((s) => s.clave === "clics") ?? resumen.evolucion[0] ?? null);
   const ultima = conectadas
-    .map((f) => actualizacion[f.clave]!)
+    .map((f) => actualizacion[f.clave] as string)
     .sort()
     .at(-1);
 
@@ -38,7 +40,13 @@ export function TarjetaCliente({ tablero }: { tablero: TableroCliente }) {
       className="group flex h-full flex-col gap-4 rounded-xl bg-card p-4 ring-1 ring-foreground/10 transition-colors outline-none hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
+        <LogoCliente
+          nombre={cliente.nombre}
+          slug={cliente.slug}
+          logoVersion={cliente.logoVersion}
+          tamano="sm"
+        />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="truncate text-base font-semibold tracking-tight">{cliente.nombre}</h2>
             {esDemo ? <DistintivoDemo /> : null}
@@ -64,19 +72,23 @@ export function TarjetaCliente({ tablero }: { tablero: TableroCliente }) {
           <CircleDashed className="size-4 shrink-0" aria-hidden="true" />
           Ninguna fuente conectada. Abre el cliente para conectar Analytics o Search Console.
         </div>
-      ) : (
+      ) : k ? (
         <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
           <Indicador kpi={k.clicsOrganicos} />
           <Indicador kpi={k.sesionesOrganicas} />
           <Indicador kpi={k.posicionMedia} />
           <Indicador kpi={k.visibilidadIa} />
         </dl>
+      ) : (
+        <p className="flex-1 text-sm text-muted-foreground">
+          Entra para ver las secciones disponibles.
+        </p>
       )}
 
       <div className="mt-auto flex items-center justify-between gap-3 border-t pt-3">
         <ul className="flex flex-wrap gap-x-3 gap-y-1" aria-label="Fuentes">
           {FUENTES.map((f) => {
-            const activa = actualizacion[f.clave] !== null;
+            const activa = actualizacion[f.clave] != null;
             return (
               <li
                 key={f.clave}
@@ -117,10 +129,26 @@ function Indicador({ kpi }: { kpi: Kpi }) {
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="truncate text-xs text-muted-foreground">{kpi.etiqueta}</dt>
       <dd className="flex flex-wrap items-baseline gap-x-2">
-        <span className="text-lg font-semibold tracking-tight tabular-nums">
-          {formatearValor(kpi.valor, kpi.formato)}
-        </span>
-        <Variacion variacion={kpi.variacion} mejorSiBaja={kpi.mejorSiBaja} className="text-xs" />
+        {kpi.sinDato ? (
+          <span
+            className="text-lg font-semibold tracking-tight"
+            title="Sin datos suficientes para calcularlo"
+            aria-label="Sin datos suficientes para calcularlo"
+          >
+            —
+          </span>
+        ) : (
+          <>
+            <span className="text-lg font-semibold tracking-tight tabular-nums">
+              {formatearValor(kpi.valor, kpi.formato)}
+            </span>
+            <Variacion
+              variacion={kpi.variacion}
+              mejorSiBaja={kpi.mejorSiBaja}
+              className="text-xs"
+            />
+          </>
+        )}
       </dd>
     </div>
   );

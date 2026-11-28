@@ -11,8 +11,8 @@ function sentidoDe(delta: number, mejorSiBaja: boolean): Sentido {
 }
 
 const ESTILOS: Record<Sentido, string> = {
-  mejora: "text-emerald-700 dark:text-emerald-400",
-  empeora: "text-red-700 dark:text-red-400",
+  mejora: "text-exito",
+  empeora: "text-destructive",
   igual: "text-muted-foreground",
 };
 

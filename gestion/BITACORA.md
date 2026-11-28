@@ -24,3 +24,11 @@ Formato: `AAAA-MM-DD · T-xx · agente · qué se hizo`
 - 2026-11-27 · T-11d · usuario · GCP configurado (service account metricflow-ga4, ADC con impersonación, Lector en 548656510). ga4:probar OK: 94 filas, 754 sesiones.
 - 2026-11-27 · T-11b · orquestador · lib/sources/ga4.ts: autoPaginate:false en listAccountSummariesAsync (quita AutopaginateTrueWarning).
 - 2026-11-27 · T-12b · orquestador + sources-dev + rules-dev · Contrato Ga4Rango, migración 0004, sync de 13 meses, reglas con usuarios exactos, tablero integrado; revisión: 2 blockers y 8 endurecimientos.
+- 2026-11-27 · T-11e, T-12b · orquestador · Rama feat/conexion-ga4, commits 2488f9a y eab51e3, PR #10 a dev. Incluye fix de ingresos negativos (migración 0005).
+2026-11-27 · T-60 · orquestador · Contrato meta-ads.ts, SeccionAnuncios en tablero.ts, migración 0006 (enum meta_ads, meta_ads_daily, meta_ads_alcance), META_SYSTEM_USER_TOKEN en lib/env.ts.
+- 2026-11-27 · T-70 · orquestador · Roles de acceso: acceso.ts, tabla usuarios (0007), DAL por request, tablero recortado en servidor. CLAUDE.md: ya no solo interno.
+- 2026-11-27 · T-71, T-72 · ui-dev · Permisos en UI (404 por sección, navegación por rol, cartera de cliente redirige), panel /admin/usuarios con menú ⋯ y toasts (sonner), enlace de acceso copiable sin SMTP. Revisión de seguridad: sin blockers; 3 endurecimientos aplicados (email confirmado en auth.users, vinculación solo de cuentas confirmadas y solo email, sin deleteUser de cuentas previas).
+- 2026-11-27 · T-70 · orquestador · Caché 'use cache' del tablero completo por cliente (recorte por usuario fuera de la caché, updateTag al sincronizar/conectar), staleTimes.dynamic 30 s, cartera en un solo Suspense, scrollbar-gutter estable.
+- 2026-11-27 · T-70, T-71, T-72 · orquestador · Rama feat/administracion, commits 7029d27 y 4ace9ee, PR #11 contra feat/meta-ads (apilado).
+- 2026-11-27 · T-70 · orquestador · Quitado 'use cache' del tablero (consultas colgadas en ClientRead → 57014) y staleTimes; refresh() en las Server Actions que cambian datos; reintento de la lectura del DAL ante errores de conexión; suppressHydrationWarning en html/body por extensiones del navegador.
+- 2026-11-28 · — · orquestador · feat/branding (PR #12 sobre #11): 0b1c8ed marca, logos, migración 0008, pooler, reintento DAL; ae098c9 última conexión, navbar, menú de cuenta.

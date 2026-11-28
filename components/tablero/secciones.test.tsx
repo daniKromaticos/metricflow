@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { TableroCliente } from "@/lib/contracts";
 import { tableroEjemplo } from "./__fixtures__/tablero-ejemplo";
+import { SeccionAnuncios } from "./seccion-anuncios";
 import { SeccionGeo } from "./seccion-geo";
 import { SeccionResumen } from "./seccion-resumen";
 import { SeccionSeo } from "./seccion-seo";
@@ -55,5 +56,44 @@ describe("secciones del tablero (render en servidor con la fixture)", () => {
       />,
     );
     expect(salida).toContain("GEO: sin conectar");
+  });
+});
+
+describe("permisos en las secciones", () => {
+  const sinFuentes: TableroCliente = {
+    ...tableroEjemplo,
+    seo: null,
+    trafico: null,
+    tendencias: null,
+    geo: null,
+    anuncios: null,
+  };
+
+  it("a la agencia le enlaza a Conexiones", () => {
+    const salida = html(<SeccionAnuncios tablero={sinFuentes} />);
+    expect(salida).toContain("Ir a Conexiones");
+  });
+
+  it("a un cliente no le muestra Conexiones y le explica que la agencia le avisará", () => {
+    for (const salida of [
+      html(<SeccionAnuncios tablero={sinFuentes} puedeConectar={false} />),
+      html(<SeccionSeo tablero={sinFuentes} puedeConectar={false} />),
+      html(<SeccionTrafico tablero={sinFuentes} puedeConectar={false} />),
+      html(<SeccionTendencias tablero={sinFuentes} puedeConectar={false} />),
+      html(<SeccionGeo tablero={sinFuentes} puedeConectar={false} />),
+    ]) {
+      expect(salida).not.toContain("Conexiones");
+      expect(salida).toContain(
+        "Esta fuente aún no está conectada. Tu agencia te avisará cuando esté lista.",
+      );
+    }
+  });
+
+  it("Resumen con resumen null no revienta y no invita a conectar a un cliente", () => {
+    const salida = html(
+      <SeccionResumen tablero={{ ...tableroEjemplo, resumen: null }} puedeConectar={false} />,
+    );
+    expect(salida).toContain("Sin conectar");
+    expect(salida).not.toContain("Conexiones");
   });
 });

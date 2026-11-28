@@ -8,7 +8,8 @@ import { GeoMotor } from "./geo";
  * ni CTR, ni medias. Solo el orquestador modifica este contrato.
  *
  * Secciones (spec del cliente): 1 Resumen SEO & GEO · 2 Posicionamiento en Google (GSC) ·
- * 3 Tráfico web (GA4) · 4 Tendencias (Google Trends) · 5 GEO (motores de IA).
+ * 3 Tráfico web (GA4) · 4 Tendencias (Google Trends) · 5 GEO (motores de IA) ·
+ * 6 Anuncios (Meta Ads).
  */
 
 const noNegativo = z.number().nonnegative().finite();
@@ -39,6 +40,11 @@ export const Kpi = z.object({
   variacion: z.number().finite().nullable(),
   formato: FormatoValor,
   mejorSiBaja: z.boolean().default(false),
+  /**
+   * true si el valor no se puede calcular (p. ej. coste por compra sin compras): la UI
+   * muestra "—" en vez de `valor` (que vale 0) y no muestra variación.
+   */
+  sinDato: z.boolean().optional(),
 });
 export type Kpi = z.infer<typeof Kpi>;
 
@@ -76,6 +82,8 @@ export const ActualizacionFuentes = z.object({
   ga4: z.iso.datetime().nullable(),
   trends: z.iso.datetime().nullable(),
   geo: z.iso.datetime().nullable(),
+  /** Opcional para no obligar a los productores previos; ausente = sin conectar. */
+  metaAds: z.iso.datetime().nullable().optional(),
 });
 
 // ---------- 1. Resumen SEO & GEO ----------
@@ -265,18 +273,76 @@ export const SeccionGeo = z.object({
   evolucion: z.array(SerieMensual),
 });
 
+// ---------- 6. Anuncios (Meta Ads) ----------
+
+/**
+ * KPI de Meta Ads del periodo frente al anterior. Ratios (los calcula lib/rules):
+ * ctr = clicsEnlace / impresiones · cpc = gasto / clicsEnlace · cpm = gasto / impresiones × 1000
+ * roas = valorCompras / gasto · costePorCompra = gasto / compras.
+ * Con divisor 0 el ratio vale 0 y su variación es null.
+ */
+export const SeccionAnuncios = z.object({
+  /** Moneda de la cuenta publicitaria (ISO 4217) para los Kpi con formato "moneda". */
+  moneda: z.string().regex(/^[A-Z]{3}$/),
+  kpis: z.object({
+    gasto: Kpi,
+    impresiones: Kpi,
+    /** Alcance exacto del periodo si Meta lo dio; si no, estimado (ver lib/rules). */
+    alcance: Kpi,
+    clicsEnlace: Kpi,
+    ctr: Kpi,
+    cpc: Kpi,
+    cpm: Kpi,
+    compras: Kpi,
+    valorCompras: Kpi,
+    roas: Kpi,
+    costePorCompra: Kpi,
+  }),
+  /** Gasto, compras, valor de compras y ROAS por mes. */
+  evolucion: z.array(SerieMensual),
+  /** Campañas del periodo actual, top 20 por gasto. Ratios null si el divisor es 0. */
+  campanas: z
+    .array(
+      z.object({
+        campanaId: z.string(),
+        campana: z.string(),
+        objetivo: z.string(),
+        gasto: noNegativo,
+        impresiones: noNegativo,
+        clicsEnlace: noNegativo,
+        ctr: noNegativo.nullable(),
+        compras: noNegativo,
+        valorCompras: noNegativo,
+        roas: noNegativo.nullable(),
+        costePorCompra: noNegativo.nullable(),
+      }),
+    )
+    .max(20),
+});
+
 // ---------- Tablero completo ----------
 
 export const TableroCliente = z.object({
-  cliente: z.object({ nombre: z.string(), slug: z.string() }),
+  cliente: z.object({
+    nombre: z.string(),
+    slug: z.string(),
+    /**
+     * Versión del logo del cliente (updated_at ISO) o null si no tiene. La UI lo pide a
+     * /clientes/[slug]/logo?v=<versión>, que comprueba el acceso. Opcional para productores previos.
+     */
+    logoVersion: z.string().nullable().optional(),
+  }),
   periodo: PeriodoComparado,
   actualizacion: ActualizacionFuentes,
   /** Cada sección es null si su fuente no está conectada para el cliente. */
-  resumen: SeccionResumen,
+  /** null si el usuario no tiene permiso para el Resumen (lib/tablero.ts lo recorta). */
+  resumen: SeccionResumen.nullable(),
   seo: SeccionSeo.nullable(),
   trafico: SeccionTrafico.nullable(),
   tendencias: SeccionTendencias.nullable(),
   geo: SeccionGeo.nullable(),
+  /** Opcional: ausente o null = Meta Ads sin conectar. */
+  anuncios: SeccionAnuncios.nullable().optional(),
   /** Generado a partir de la fuente demo: la UI muestra un distintivo "Datos de ejemplo". */
   esDemo: z.boolean(),
 });

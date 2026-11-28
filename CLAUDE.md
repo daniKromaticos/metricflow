@@ -1,6 +1,6 @@
 # MetricFlow
 
-Dashboard **interno** de la agencia: insights de campañas por cliente (GA4 + Algolia Search Analytics) y reportes con recomendaciones de ventas generados por IA. Solo lo usa el equipo de la agencia.
+Dashboard de la agencia: insights de campañas por cliente (GA4, Meta Ads, Algolia Search Analytics…) y reportes con recomendaciones de ventas generados por IA. Lo usa el equipo de la agencia (roles admin y equipo) y, por invitación, personas de cada cliente (rol cliente: solo su workspace y las secciones permitidas). Los permisos se deciden en el servidor (`lib/dal.ts` + `lib/tablero.ts`), nunca solo en la UI.
 
 ## Stack
 Next.js 16 (App Router) · TypeScript estricto · Tailwind + shadcn/ui · Supabase (Postgres + Auth con Google) · Drizzle ORM · Claude API (`@anthropic-ai/sdk`) · Vercel · Node 24 · npm.

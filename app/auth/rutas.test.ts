@@ -6,6 +6,10 @@ const estado = vi.hoisted(() => ({ cliente: null as unknown }));
 
 vi.mock("@/lib/supabase/server", () => ({ supabaseServidor: async () => estado.cliente }));
 vi.mock("@/lib/env", () => ({ env: () => ({ ALLOWED_EMAILS: allowlistDePrueba }) }));
+vi.mock("@/lib/auth/perfiles", () => ({
+  buscarCuenta: async () => ({ emailConfirmado: true, perfil: null }),
+  emailConPerfilActivo: async () => false,
+}));
 
 const { GET: salir } = await import("./salir/route");
 

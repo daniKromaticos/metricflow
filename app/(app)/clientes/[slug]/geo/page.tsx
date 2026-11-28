@@ -1,7 +1,8 @@
 import { Suspense } from "react";
+import { Aparicion } from "@/components/tablero/aparicion";
 import { SeccionCargando } from "@/components/tablero/seccion";
 import { SeccionGeo } from "@/components/tablero/seccion-geo";
-import { cargarTablero } from "../datos";
+import { cargarSeccion } from "../datos";
 
 export const metadata = { title: "GEO · MetricFlow" };
 
@@ -14,5 +15,10 @@ export default function PaginaGeo({ params }: PageProps<"/clientes/[slug]/geo">)
 }
 
 async function Contenido({ params }: { params: Promise<{ slug: string }> }) {
-  return <SeccionGeo tablero={await cargarTablero(params)} />;
+  const { tablero, puedeConectar } = await cargarSeccion(params, "geo");
+  return (
+    <Aparicion>
+      <SeccionGeo tablero={tablero} puedeConectar={puedeConectar} />
+    </Aparicion>
+  );
 }

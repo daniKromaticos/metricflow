@@ -17,3 +17,9 @@ Una línea por lección no obvia. Formato: `- AAAA-MM-DD · lección (contexto b
 - 2026-11-27 · ga4_paginas usa PK cliente+ruta: pagePath+pageTitle puede repetir ruta; se unen sumando vistas y tiempo y con usuarios = máximo
 - 2026-11-27 · Al editar código por script, revisa que las regex conserven sus barras invertidas (\\d se volvió d en una edición)
 - 2026-11-27 · purchaseRevenue de GA4 puede ser negativo por reembolsos (evento refund) en un día × canal × campaña: no exigir ingresos ≥ 0 en contrato ni en CHECK. Lo destapó BECO (ecommerce); Kromáticos sin ventas no lo mostraba. Probar las fuentes con al menos un cliente con ecommerce
+- 2026-11-27 · Meta: `purchase` y `offsite_conversion.fb_pixel_purchase` son la misma conversión duplicada en actions y action_values: usar la primera y, si falta, la segunda; nunca sumarlas
+- 2026-11-27 · Meta: el token va siempre en `Authorization: Bearer`; si viaja como parámetro, Meta lo incrusta en `paging.next`. Validar el origen del enlace, quitar `access_token` y usar `redirect: "error"`
+- 2026-11-27 · Meta omite campos vacíos (actions, inline_link_clicks, objective): ausente = 0 o ""; solape incremental de 28 días porque Meta reatribuye conversiones
+- 2026-11-27 · Meta: "hoy" en la zona horaria de la cuenta (timezone_name), nunca pedir un `until` posterior al día local de la cuenta
+- 2026-11-27 · Totales no sumables (usuarios GA4, alcance Meta) fuera de un rango guardado: estimar desde el rango guardado con más solape escalado por la métrica sumable (estimarNoSumable en lib/rules/kpi.ts), no repartir el total histórico
+- 2026-11-27 · Scripts de prueba que solo necesitan un token leen process.env directamente: env() valida todo el servidor y da errores confusos

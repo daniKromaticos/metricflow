@@ -8,6 +8,12 @@ import { es } from "zod/locales";
 export const publicEnvSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.url({ protocol: /^https?$/ }),
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(1),
+  /**
+   * Origen público de la app (p. ej. https://metricflow.agencia.com), sin barra final.
+   * Lo usan los enlaces de acceso que genera el panel de administración. Opcional en local
+   * (se usa el origen de la petición); recomendado en producción.
+   */
+  NEXT_PUBLIC_SITE_URL: z.url({ protocol: /^https?$/ }).optional(),
 });
 
 export type PublicEnv = z.infer<typeof publicEnvSchema>;
@@ -85,6 +91,7 @@ export function publicEnv(): PublicEnv {
     NODE_ENV: process.env.NODE_ENV,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL || undefined,
   });
   return cache;
 }

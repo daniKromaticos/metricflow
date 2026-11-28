@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  customType,
   date,
   doublePrecision,
   index,
@@ -49,15 +50,96 @@ export const clients = pgTable(
   (t) => [check("clients_slug_formato", sql`${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`)],
 ).enableRLS();
 
+// --- Logo de cada cliente (co-branding del workspace) ---
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => "bytea",
+});
+
+/** Tamaño máximo del logo de un cliente, en bytes (lo comprueba también la BD). */
+export const LOGO_MAX_BYTES = 256 * 1024;
+
+/**
+ * Logo del cliente, en tabla aparte para que las consultas de `clients` no arrastren la
+ * imagen. Solo PNG, JPEG o WebP: nunca SVG (puede llevar scripts). Se sirve por una ruta
+ * de la app que comprueba el acceso al workspace, no por una URL pública.
+ */
+export const clientLogos = pgTable(
+  "client_logos",
+  {
+    clientId: uuid("client_id")
+      .primaryKey()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    data: bytea("data").notNull(),
+    mime: text("mime").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    check("client_logos_mime", sql`${t.mime} IN ('image/png', 'image/jpeg', 'image/webp')`),
+    check(
+      "client_logos_tamano",
+      sql`octet_length(${t.data}) > 0 AND octet_length(${t.data}) <= ${sql.raw(String(LOGO_MAX_BYTES))}`,
+    ),
+  ],
+).enableRLS();
+
+// --- Usuarios y permisos (lib/contracts/acceso.ts) ---
+
+export const rolUsuario = pgEnum("rol_usuario", ["admin", "equipo", "cliente"]);
+
+/**
+ * Perfil de acceso de cada cuenta de Supabase Auth. lib/dal.ts lo lee en CADA request:
+ * desactivar a alguien corta su acceso en la siguiente petición.
+ * `id` = auth.users.id (sin FK: Drizzle no gestiona el schema `auth`).
+ * Los emails de ALLOWED_EMAILS entran como admin aunque no tengan fila (arranque).
+ */
+export const usuarios = pgTable(
+  "usuarios",
+  {
+    id: uuid("id").primaryKey(),
+    email: text("email").notNull().unique(),
+    rol: rolUsuario("rol").notNull(),
+    // Solo para rol cliente: su único workspace. Borrar el cliente borra sus usuarios.
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "cascade" }),
+    // Solo para rol cliente: secciones permitidas (SeccionTablero).
+    secciones: text("secciones")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    activo: boolean("activo").notNull().default(true),
+    // Email del admin que lo invitó (auditoría).
+    invitadoPor: text("invitado_por"),
+    ...timestamps,
+  },
+  (t) => [
+    check("usuarios_email_minusculas", sql`${t.email} = lower(${t.email})`),
+    check(
+      "usuarios_cliente_si_rol_cliente",
+      sql`(${t.rol} = 'cliente') = (${t.clientId} IS NOT NULL)`,
+    ),
+    check(
+      "usuarios_secciones_validas",
+      sql`${t.secciones} <@ ARRAY['resumen','seo','trafico','anuncios','tendencias','geo','reportes']::text[]`,
+    ),
+    check(
+      "usuarios_secciones_segun_rol",
+      sql`CASE WHEN ${t.rol} = 'cliente' THEN cardinality(${t.secciones}) >= 1 ELSE cardinality(${t.secciones}) = 0 END`,
+    ),
+    index("usuarios_cliente").on(t.clientId),
+  ],
+).enableRLS();
+
 // --- Fuentes de datos por cliente ---
 
-export const dataSourceKind = pgEnum("data_source_kind", ["ga4", "algolia", "demo"]);
+export const dataSourceKind = pgEnum("data_source_kind", ["ga4", "algolia", "demo", "meta_ads"]);
 
 /** Configuración no secreta por tipo de fuente. La key de Algolia va en Vault (`secretId`). */
 export type DataSourceConfig =
   | { kind: "ga4"; propertyId: string }
   | { kind: "algolia"; appId: string; indexName: string; region: "us" | "de" }
-  | { kind: "demo"; escenario: string };
+  | { kind: "demo"; escenario: string }
+  // ID numérico de la cuenta publicitaria, sin "act_". El token es de la agencia (env).
+  | { kind: "meta_ads"; adAccountId: string };
 
 export const dataSources = pgTable(
   "data_sources",
@@ -150,6 +232,69 @@ export const ga4Paginas = pgTable(
       "ga4_paginas_no_negativos",
       sql`${t.views} >= 0 AND ${t.activeUsers} >= 0 AND ${t.engagementSeconds} >= 0`,
     ),
+  ],
+).enableRLS();
+
+// --- Meta Ads (Marketing API, Insights) ---
+
+/** Una fila por cliente × día × campaña (ver lib/contracts/meta-ads.ts). */
+export const metaAdsDaily = pgTable(
+  "meta_ads_daily",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    campaignId: text("campaign_id").notNull(),
+    campaignName: text("campaign_name").notNull(),
+    objective: text("objective").notNull(),
+    spend: numeric("spend", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    impressions: integer("impressions").notNull(),
+    // Alcance de esta fila: NO sumable entre filas (ver contrato).
+    reach: integer("reach").notNull(),
+    linkClicks: integer("link_clicks").notNull(),
+    purchases: doublePrecision("purchases").notNull(),
+    purchaseValue: numeric("purchase_value", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    leads: doublePrecision("leads").notNull(),
+    // Moneda de la cuenta publicitaria al sincronizar (ISO 4217).
+    currency: text("currency").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.date, t.campaignId] }),
+    check(
+      "meta_ads_daily_no_negativos",
+      sql`${t.spend} >= 0 AND ${t.impressions} >= 0 AND ${t.reach} >= 0 AND ${t.linkClicks} >= 0 AND ${t.purchases} >= 0 AND ${t.purchaseValue} >= 0 AND ${t.leads} >= 0`,
+    ),
+    check("meta_ads_daily_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  ],
+).enableRLS();
+
+/**
+ * Alcance exacto por rango (personas únicas), calculado por Meta. Mismo esquema que
+ * ga4_totales: tipo 'historico' (rango completo guardado), 'actual' y 'anterior'.
+ */
+export const metaAdsAlcance = pgTable(
+  "meta_ads_alcance",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    tipo: text("tipo").notNull(),
+    desde: date("desde").notNull(),
+    hasta: date("hasta").notNull(),
+    reach: integer("reach").notNull(),
+    // Zona horaria IANA y moneda de la cuenta al sincronizar.
+    timeZone: text("time_zone").notNull(),
+    currency: text("currency").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.tipo] }),
+    check("meta_ads_alcance_tipo", sql`${t.tipo} IN ('historico', 'actual', 'anterior')`),
+    check("meta_ads_alcance_rango", sql`${t.desde} <= ${t.hasta}`),
+    check("meta_ads_alcance_no_negativo", sql`${t.reach} >= 0`),
+    check("meta_ads_alcance_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
   ],
 ).enableRLS();
 

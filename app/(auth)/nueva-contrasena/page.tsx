@@ -9,7 +9,7 @@ export default function PaginaNuevaContrasena() {
   return (
     <Suspense
       fallback={
-        <TarjetaAuth descripcion="Cargando…">
+        <TarjetaAuth titulo="Un momento" descripcion="Cargando…">
           <FormularioCargando />
         </TarjetaAuth>
       }
@@ -25,7 +25,10 @@ async function ContenidoNuevaContrasena() {
   const permitido = await sesionDeEnlaceReciente();
 
   return (
-    <TarjetaAuth descripcion={`Define tu contraseña para ${usuario.email}`}>
+    <TarjetaAuth
+      titulo="Crea tu contraseña"
+      descripcion={`Define tu contraseña para ${usuario.email}`}
+    >
       {permitido ? (
         <FormularioNuevaContrasena />
       ) : (

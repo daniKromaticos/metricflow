@@ -21,9 +21,23 @@ import { EncabezadoSeccion, Panel, SeccionSinConectar, SinDatos } from "./seccio
 import { RejillaKpis } from "./tarjeta-kpi";
 
 /** 5. GEO: visibilidad de la marca en motores de IA (ChatGPT, Gemini, Perplexity, Copilot). */
-export function SeccionGeo({ tablero }: { tablero: TableroCliente }) {
+export function SeccionGeo({
+  tablero,
+  puedeConectar = true,
+}: {
+  tablero: TableroCliente;
+  puedeConectar?: boolean;
+}) {
   const { geo, periodo, actualizacion } = tablero;
-  if (!geo) return <SeccionSinConectar titulo="GEO" fuente="El monitoreo de motores de IA" />;
+  if (!geo)
+    return (
+      <SeccionSinConectar
+        titulo="GEO"
+        fuente="El monitoreo de motores de IA"
+        slugCliente={puedeConectar ? tablero.cliente.slug : undefined}
+        paraCliente={!puedeConectar}
+      />
+    );
   const k = geo.kpis;
   return (
     <section aria-labelledby="titulo-geo" className="flex flex-col gap-6">

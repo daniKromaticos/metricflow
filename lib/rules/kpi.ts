@@ -101,3 +101,45 @@ export function porClicsImpresiones<T extends { clics: number; impresiones: numb
     b.impresiones - a.impresiones ||
     (clave(a) < clave(b) ? -1 : clave(a) > clave(b) ? 1 : 0);
 }
+
+function diaUtc(fecha: string): number {
+  return Date.UTC(+fecha.slice(0, 4), +fecha.slice(5, 7) - 1, +fecha.slice(8, 10)) / 86_400_000;
+}
+
+/**
+ * Estima un total NO sumable (usuarios, alcance) de un rango sin entrada exacta.
+ * 1. Entrada con desde/hasta idénticos: exacto.
+ * 2. Entre las que solapan, la de mayor solape relativo (días solapados / días de la unión,
+ *    así una de duración parecida gana a la del histórico completo; empate: la que empieza
+ *    antes). Estimado = valor × sumable(rango) / sumable(base), acotado por `cota`.
+ * 3. Sin solape (o base sin métrica sumable): `respaldo()`.
+ */
+export function estimarNoSumable(
+  desde: string,
+  hasta: string,
+  entradas: readonly { desde: string; hasta: string; valor: number }[],
+  sumable: (desde: string, hasta: string) => number,
+  cota: number,
+  respaldo: () => number,
+): number {
+  const exacto = entradas.find((e) => e.desde === desde && e.hasta === hasta);
+  if (exacto) return exacto.valor;
+  const d0 = diaUtc(desde);
+  const d1 = diaUtc(hasta);
+  let mejor: { e: (typeof entradas)[number]; score: number } | null = null;
+  for (const e of entradas) {
+    const e0 = diaUtc(e.desde);
+    const e1 = diaUtc(e.hasta);
+    const solape = Math.min(d1, e1) - Math.max(d0, e0) + 1;
+    if (solape <= 0) continue;
+    const union = Math.max(d1, e1) - Math.min(d0, e0) + 1;
+    const score = solape / union;
+    if (!mejor || score > mejor.score || (score === mejor.score && e.desde < mejor.e.desde)) {
+      mejor = { e, score };
+    }
+  }
+  if (!mejor) return respaldo();
+  const base = sumable(mejor.e.desde, mejor.e.hasta);
+  if (base <= 0) return respaldo();
+  return Math.min(Math.round((mejor.e.valor * sumable(desde, hasta)) / base), cota);
+}

@@ -1,16 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { requireUser, sincronizarGa4, crearFuenteGa4, listarPropiedades, conectarPropiedad } =
-  vi.hoisted(() => ({
-    conectarPropiedad: vi.fn(),
-    requireUser: vi.fn(),
-    sincronizarGa4: vi.fn(),
-    crearFuenteGa4: vi.fn(),
-    listarPropiedades: vi.fn(),
-  }));
+const {
+  requireUser,
+  sincronizarGa4,
+  crearFuenteGa4,
+  listarPropiedades,
+  conectarPropiedad,
+  refresh,
+} = vi.hoisted(() => ({
+  conectarPropiedad: vi.fn(),
+  requireUser: vi.fn(),
+  sincronizarGa4: vi.fn(),
+  crearFuenteGa4: vi.fn(),
+  listarPropiedades: vi.fn(),
+  refresh: vi.fn(),
+}));
 
-vi.mock("@/lib/dal", () => ({ requireUser }));
+vi.mock("@/lib/dal", () => ({ requireAgencia: requireUser }));
 vi.mock("@/db", () => ({ db: () => ({}) }));
+vi.mock("next/cache", () => ({ refresh }));
 vi.mock("./ga4", () => ({ crearFuenteGa4 }));
 vi.mock("./ga4-conexion", () => ({ conectarPropiedad }));
 vi.mock("./ga4-sync", async (original) => ({
@@ -32,6 +40,8 @@ describe("sincronizarClienteGa4", () => {
   it("devuelve ok con el resultado", async () => {
     sincronizarGa4.mockResolvedValue({ desde: "a", hasta: "b", filas: 3 });
     expect(await sincronizarClienteGa4(ID)).toEqual({ ok: true, desde: "a", hasta: "b", filas: 3 });
+    // La respuesta de la acción trae la página actualizada.
+    expect(refresh).toHaveBeenCalled();
   });
 
   it("sin sesión (requireUser lanza) propaga el error y no toca la fuente", async () => {
@@ -87,6 +97,7 @@ describe("conectarPropiedadGa4", () => {
     listarPropiedades.mockResolvedValue([{ id: "123", nombre: "n", cuenta: "c" }]);
     conectarPropiedad.mockResolvedValue({ cambio: "nueva" });
     expect(await conectarPropiedadGa4(ID, "123")).toEqual({ ok: true, cambio: "nueva" });
+    expect(refresh).toHaveBeenCalled();
     expect(conectarPropiedad).toHaveBeenCalledWith(
       expect.objectContaining({ clientId: ID, propiedadId: "123" }),
     );

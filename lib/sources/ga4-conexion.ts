@@ -3,7 +3,7 @@ import "server-only";
 import { and, countDistinct, eq, max, min } from "drizzle-orm";
 import { db } from "@/db";
 import { clients, dataSources, ga4Daily, ga4Paginas, ga4Totales } from "@/db/schema";
-import { requireUser } from "@/lib/dal";
+import { requireAgencia } from "@/lib/dal";
 import { ErrorGa4 } from "./ga4-errores";
 import { type BaseDeDatos, bloquearGa4Cliente } from "./ga4-sync";
 
@@ -29,7 +29,7 @@ export type ClienteConConexionGa4 = {
 export async function obtenerConexionGa4PorSlug(
   slug: string,
 ): Promise<ClienteConConexionGa4 | null> {
-  await requireUser();
+  await requireAgencia();
   return leerConexionGa4PorSlug(db(), slug);
 }
 
