@@ -14,7 +14,7 @@ import { leerSnapshotMetaAds } from "@/lib/sources/meta-ads-lectura";
 
 /**
  * Rango que necesita el tablero: los 12 meses de las series (mes en curso incluido) y,
- * como mínimo, el periodo actual + el anterior. Termina AYER (UTC), como el periodo.
+ * como mínimo, el periodo actual + el anterior. Termina AYER (zona de la agencia), como el periodo.
  */
 export function rangoDelTablero(ahora: Date): { desde: string; hasta: string } {
   const periodo = calcularPeriodo(ahora);

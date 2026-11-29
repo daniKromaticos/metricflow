@@ -82,7 +82,9 @@ function unirPaginasPorRuta(paginas: Ga4Pagina[]): Ga4Pagina[] {
  * Todo o nada: si algo falla no queda nada a medias y el motivo se guarda en
  * data_sources.last_sync_error.
  *
- * "Hoy" se calcula en UTC; el día parcial de hoy se sobrescribe en la siguiente sincronización.
+ * El rango descargado termina hoy en UTC (nunca antes que el hoy de la agencia); el periodo y
+ * los totales exactos usan la zona de la agencia (ZONA_HORARIA_AGENCIA). El día parcial de hoy
+ * se sobrescribe en la siguiente sincronización.
  */
 export async function sincronizarGa4(opciones: {
   clientId: string;
