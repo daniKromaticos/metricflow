@@ -35,7 +35,7 @@ export interface EntradaTablero {
 /**
  * Calcula el tablero de un cliente a partir de los snapshots (función pura, sin I/O).
  *
- * - Periodo: los `diasPeriodo` días completos que terminan AYER (UTC) y los mismos días justo
+ * - Periodo: los `diasPeriodo` días completos que terminan AYER (zona de la agencia) y los mismos días justo
  *   antes. Series mensuales: últimos 12 meses con el mes en curso (parcial).
  * - Una fuente ausente deja su sección en null y sus KPI del resumen con valor 0 y anterior
  *   null (la UI lo marca "sin conectar" según `actualizacion`).

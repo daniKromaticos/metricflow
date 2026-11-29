@@ -233,7 +233,8 @@ export type ResultadoInvitacion = {
   vinculada: boolean;
 };
 
-type CuentaAuth = { id: string; confirmada: boolean; proveedores: string[] };
+/** `bloqueada`: tiene un ban vigente (p. ej. la desactivó el panel antes de borrar su fila). */
+type CuentaAuth = { id: string; confirmada: boolean; proveedores: string[]; bloqueada: boolean };
 
 /** Cuenta de auth.users con ese email (null si no existe). */
 async function buscarCuentaAuth(
@@ -242,7 +243,8 @@ async function buscarCuentaAuth(
 ): Promise<CuentaAuth | null> {
   const res = await baseDeDatos.execute(
     sql`select id::text as id, email_confirmed_at is not null as confirmada,
-          raw_app_meta_data->'providers' as proveedores, raw_app_meta_data->>'provider' as proveedor
+          raw_app_meta_data->'providers' as proveedores, raw_app_meta_data->>'provider' as proveedor,
+          coalesce(banned_until > now(), false) as bloqueada
         from auth.users where lower(email) = ${email}`,
   );
   const f = filasDe<{
@@ -250,6 +252,7 @@ async function buscarCuentaAuth(
     confirmada: boolean;
     proveedores: unknown;
     proveedor: string | null;
+    bloqueada: boolean;
   }>(res)[0];
   if (!f) return null;
   let lista: unknown = f.proveedores;
@@ -261,7 +264,7 @@ async function buscarCuentaAuth(
     }
   }
   const proveedores = Array.isArray(lista) ? lista.map(String) : f.proveedor ? [f.proveedor] : [];
-  return { id: f.id, confirmada: f.confirmada, proveedores };
+  return { id: f.id, confirmada: f.confirmada, proveedores, bloqueada: f.bloqueada };
 }
 
 /** Solo se vinculan cuentas confirmadas y de email y contraseña (la sesión exige solo email). */
@@ -276,6 +279,33 @@ function exigirVinculable(cuenta: CuentaAuth) {
       "Esa cuenta usa otro método de acceso y MetricFlow solo admite email y contraseña.",
     );
   }
+}
+
+/**
+ * Cuenta de Auth para una invitación: la existente (vinculable) o una nueva creada con
+ * inviteUserByEmail (envía el correo). Se mira ANTES de invitar para que solo se compense
+ * (deleteUser) una cuenta creada por esta llamada.
+ */
+async function obtenerCuentaParaInvitar(
+  baseDeDatos: BaseDeDatos,
+  admin: ClienteAdminAuth,
+  email: string,
+): Promise<{ id: string; nuevo: boolean; bloqueada: boolean }> {
+  const previa = await buscarCuentaAuth(baseDeDatos, email);
+  if (previa) {
+    exigirVinculable(previa);
+    return { id: previa.id, nuevo: false, bloqueada: previa.bloqueada };
+  }
+  const { data, error } = await admin.auth.admin.inviteUserByEmail(email);
+  if (error && esEmailExistente(error)) {
+    // Otra invitación concurrente la creó entre la consulta y esta llamada: se vincula.
+    const creada = await buscarCuentaAuth(baseDeDatos, email);
+    if (!creada) throw new ErrorAdmin(GENERICO);
+    exigirVinculable(creada);
+    return { id: creada.id, nuevo: false, bloqueada: creada.bloqueada };
+  }
+  if (error || !data?.user) throw traducir("invitar", error ?? {});
+  return { id: data.user.id, nuevo: true, bloqueada: false };
 }
 
 /** Invita a un usuario: crea la cuenta en Auth (envía el correo) y su fila de permisos. */
@@ -298,27 +328,16 @@ export async function invitarUsuario(
   if (existente) throw new ErrorAdmin("Ese email ya tiene acceso. Edita sus permisos en la tabla.");
   if (datos.rol === "cliente") await exigirClienteActivo(baseDeDatos, datos.clienteId);
 
-  // Se mira ANTES de invitar: solo se compensa (deleteUser) una cuenta creada por esta llamada.
-  let id: string;
-  let nuevo = false;
-  const previa = await buscarCuentaAuth(baseDeDatos, datos.email);
-  if (previa) {
-    exigirVinculable(previa);
-    id = previa.id;
-  } else {
-    const { data, error } = await admin.auth.admin.inviteUserByEmail(datos.email);
-    if (error && esEmailExistente(error)) {
-      // Otra invitación concurrente la creó entre la consulta y esta llamada: se vincula.
-      const creada = await buscarCuentaAuth(baseDeDatos, datos.email);
-      if (!creada) throw new ErrorAdmin(GENERICO);
-      exigirVinculable(creada);
-      id = creada.id;
-    } else if (error || !data?.user) {
-      throw traducir("invitar", error ?? {});
-    } else {
-      id = data.user.id;
-      nuevo = true;
-    }
+  const cuenta = await obtenerCuentaParaInvitar(baseDeDatos, admin, datos.email);
+  const { id, nuevo } = cuenta;
+  let desbloqueada = false;
+  // Una cuenta vinculada puede seguir bloqueada (se desactivó y luego se borró su fila).
+  // Invitarla es dar acceso: se quita el ban ANTES de crear la fila, así nunca queda activa
+  // y baneada a la vez.
+  if (!nuevo && cuenta.bloqueada) {
+    const { error } = await admin.auth.admin.updateUserById(id, { ban_duration: "none" });
+    if (error) throw traducir("desbloquear al vincular", error);
+    desbloqueada = true;
   }
 
   try {
@@ -337,6 +356,12 @@ export async function invitarUsuario(
       // No dejar una cuenta huérfana en Auth con el correo ya enviado.
       const { error: errorBorrado } = await admin.auth.admin.deleteUser(id);
       if (errorBorrado) registrar("compensar alta", errorBorrado);
+    } else if (desbloqueada) {
+      // Sin fila, la cuenta vuelve a quedar como estaba: bloqueada.
+      const { error: errorBan } = await admin.auth.admin.updateUserById(id, {
+        ban_duration: BAN_INDEFINIDO,
+      });
+      if (errorBan) registrar("compensar desbloqueo", errorBan);
     }
     throw new ErrorAdmin("No se pudo guardar el usuario. Inténtalo de nuevo.");
   }

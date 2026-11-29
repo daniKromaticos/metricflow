@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { calcularPeriodo, ultimosMeses } from "./periodos";
+import { calcularPeriodo, hoyEnZona, ultimosMeses } from "./periodos";
+
+describe("hoyEnZona", () => {
+  it("fecha local de la zona y UTC si la zona no existe", () => {
+    expect(hoyEnZona(new Date("2026-11-28T02:00:00Z"), "America/Caracas")).toBe("2026-11-27");
+    expect(hoyEnZona(new Date("2026-11-28T02:00:00Z"), "No/Existe")).toBe("2026-11-28");
+  });
+});
 
 describe("calcularPeriodo", () => {
   it("termina ayer y el anterior es contiguo", () => {
@@ -13,10 +20,28 @@ describe("calcularPeriodo", () => {
     });
   });
 
-  it("a las 00:30 UTC sigue contando ayer (UTC)", () => {
+  it("«ayer» es el de la agencia (Caracas, UTC−4), no el de UTC", () => {
+    // 00:30 UTC del 15 = 20:30 del 14 en Caracas: el 14 aún está en curso, termina el 13.
     const p = calcularPeriodo(new Date("2026-05-15T00:30:00Z"), 7);
+    expect(p.hasta).toBe("2026-05-13");
+    expect(p.desde).toBe("2026-05-07");
+    expect(p.mesParcial).toBe("2026-05");
+  });
+
+  it("a las 04:00 UTC ya es el día siguiente en Caracas", () => {
+    const p = calcularPeriodo(new Date("2026-05-15T04:00:00Z"), 7);
     expect(p.hasta).toBe("2026-05-14");
-    expect(p.desde).toBe("2026-05-08");
+  });
+
+  it("el mes parcial sigue la zona: 1 de marzo 02:00 UTC aún es febrero en Caracas", () => {
+    const p = calcularPeriodo(new Date("2026-03-01T02:00:00Z"), 7);
+    expect(p.mesParcial).toBe("2026-02");
+    expect(p.hasta).toBe("2026-02-27");
+  });
+
+  it("acepta otra zona explícita (UTC conserva el cálculo anterior)", () => {
+    const p = calcularPeriodo(new Date("2026-05-15T00:30:00Z"), 7, "UTC");
+    expect(p.hasta).toBe("2026-05-14");
   });
 
   it("cruza fin de mes y el mes parcial es el de ahora", () => {
@@ -51,5 +76,11 @@ describe("ultimosMeses", () => {
     expect(m).toHaveLength(12);
     expect(m[0]).toBe("2025-03");
     expect(m[11]).toBe("2026-02");
+  });
+
+  it("el mes actual es el de Caracas: 1 de enero 01:00 UTC aún es diciembre", () => {
+    const m = ultimosMeses(new Date("2027-01-01T01:00:00Z"));
+    expect(m[11]).toBe("2026-12");
+    expect(m[0]).toBe("2026-01");
   });
 });
