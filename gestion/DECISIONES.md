@@ -150,3 +150,8 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Decisión:** `obtenerTableroCliente` devuelve `null` para otro workspace (404, no revela que existe) y pone a `null` las secciones no permitidas y sus fechas antes de llegar a la UI. Las páginas sin permiso responden 404; Conexiones y sincronizar exigen `requireAgencia`. El Resumen mezcla KPI de SEO, tráfico orgánico y GEO: quien ve Resumen ve esos KPI (se avisa en el panel).
 **Por qué:** ocultar en la UI no protege, porque los datos viajarían al navegador.
 **Descartado:** filtrar solo en componentes.
+
+## 2026-11-28 · Periodo "hoy" y "ayer" en zona horaria fija de la agencia
+**Decisión:** "hoy" y "ayer" se calculan en una zona horaria fija de la agencia (America/Caracas), no en UTC ni por cliente ni por fuente.
+**Por qué:** el periodo debe ser el mismo en la sync de GA4, la de Meta (totales exactos guardados) y el tablero; una sola zona evita mezclar periodos en el resumen.
+**Descartado:** zona por cliente (migración + contrato, más complejidad sin clientes fuera de la zona hoy) y zona de cada fuente (el resumen mezclaría periodos). Si llega un cliente en otra zona, pasar a zona por cliente.
