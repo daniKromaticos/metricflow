@@ -87,6 +87,10 @@ const ga4Fila = (p: Partial<Ga4FilaDiaria>): Ga4FilaDiaria => ({
   sesionesConInteraccion: 6,
   eventosClave: 1,
   transacciones: 0,
+  vistasProducto: 0,
+  agregadosCarrito: 0,
+  agregadosFavoritos: 0,
+  iniciosCheckout: 0,
   ingresos: 0,
   tiempoInteraccionSeg: 100,
   ...p,
@@ -162,11 +166,12 @@ describe("construirTablero: preset", () => {
 });
 
 describe("Resumen: grupos", () => {
-  it("siempre tres grupos en orden anuncios, trafico, seo con sus títulos", () => {
+  it("siempre cuatro grupos en orden anuncios, trafico, ecommerce, seo con sus títulos", () => {
     const t = construirTablero(entrada({}, { actualizacion: SIN_ACT }));
     expect(t.resumen!.grupos.map((g) => [g.clave, g.titulo, g.conectado, g.moneda])).toEqual([
       ["anuncios", "Anuncios (Meta Ads)", false, null],
       ["trafico", "Tráfico web (GA4)", false, null],
+      ["ecommerce", "Ecommerce (GA4)", false, null],
       ["seo", "Posicionamiento en Google", false, null],
     ]);
   });
@@ -175,7 +180,16 @@ describe("Resumen: grupos", () => {
     const claves = (t: TableroCliente) => t.resumen!.grupos.map((g) => g.kpis.map((k) => k.clave));
     const esperado = [
       ["alcance", "impresiones", "clicsEnlace"],
-      ["usuarios", "sesiones", "conversiones", "usuariosOrganicos", "sesionesOrganicas"],
+      ["usuarios", "sesiones", "usuariosNuevos", "usuariosOrganicos", "sesionesOrganicas"],
+      [
+        "vistasProducto",
+        "agregadosCarrito",
+        "agregadosFavoritos",
+        "iniciosCheckout",
+        "compras",
+        "ingresos",
+        "tasaConversion",
+      ],
       ["clicsOrganicos", "impresiones", "ctr", "posicionMedia"],
     ];
     expect(claves(construirTablero(entrada({}, { actualizacion: SIN_ACT })))).toEqual(esperado);
@@ -190,15 +204,17 @@ describe("Resumen: grupos", () => {
     expect(conectado.resumen!.grupos.map((g) => [g.conectado, g.moneda])).toEqual([
       [true, "USD"],
       [true, "EUR"],
+      [true, "EUR"],
       [true, null],
     ]);
   });
 
   it("solo una fuente conectada: las demás quedan conectado=false con KPIs vacíos", () => {
     const t = construirTablero(entrada({ ga4: ga4Snap([ga4Fila({})]) }));
-    const [an, tr, seo] = t.resumen!.grupos;
+    const [an, tr, eco, seo] = t.resumen!.grupos;
     expect(an!.conectado).toBe(false);
     expect(tr!.conectado).toBe(true);
+    expect(eco!.conectado).toBe(true);
     expect(seo!.conectado).toBe(false);
     for (const k of [...an!.kpis, ...seo!.kpis]) {
       expect(k).toMatchObject({ valor: 0, anterior: null, variacion: null });
@@ -217,8 +233,56 @@ describe("Resumen: grupos", () => {
     );
     expect(kpi(t, "trafico", "sesiones").valor).toBe(15);
     expect(kpi(t, "trafico", "sesionesOrganicas").valor).toBe(10);
-    expect(kpi(t, "trafico", "conversiones").valor).toBe(3);
+    expect(kpi(t, "trafico", "usuariosNuevos").valor).toBe(8);
     expect(kpi(t, "seo", "posicionMedia")).toMatchObject({ valor: 4, mejorSiBaja: true });
+  });
+
+  it("trafico ya no lleva conversiones (eventos clave mezclan anuncios)", () => {
+    const t = construirTablero(entrada({ ga4: ga4Snap([ga4Fila({ eventosClave: 9 })]) }));
+    const claves = t.resumen!.grupos.find((g) => g.clave === "trafico")!.kpis.map((k) => k.clave);
+    expect(claves).not.toContain("conversiones");
+  });
+
+  it("ecommerce conectado: embudo, compras, ingresos y tasa; un 0 se queda en 0", () => {
+    const t = construirTablero(
+      entrada(
+        {
+          ga4: ga4Snap([
+            ga4Fila({
+              sesiones: 100,
+              vistasProducto: 50,
+              agregadosCarrito: 20,
+              iniciosCheckout: 10,
+              transacciones: 5,
+              ingresos: 250,
+            }),
+            ga4Fila({ fecha: "2026-05-03", sesiones: 100, transacciones: 2 }),
+          ]),
+        },
+        { preset: "7d" },
+      ),
+    );
+    const eco = t.resumen!.grupos.find((g) => g.clave === "ecommerce")!;
+    expect(eco).toMatchObject({ conectado: true, moneda: "EUR" });
+    expect(kpi(t, "ecommerce", "vistasProducto")).toMatchObject({ valor: 50, formato: "entero" });
+    expect(kpi(t, "ecommerce", "agregadosCarrito").valor).toBe(20);
+    expect(kpi(t, "ecommerce", "iniciosCheckout").valor).toBe(10);
+    expect(kpi(t, "ecommerce", "compras")).toMatchObject({ valor: 5, anterior: 2 });
+    expect(kpi(t, "ecommerce", "ingresos").valor).toBe(250);
+    expect(kpi(t, "ecommerce", "tasaConversion")).toMatchObject({
+      valor: 0.05,
+      anterior: 0.02,
+      formato: "porcentaje",
+    });
+    const fav = kpi(t, "ecommerce", "agregadosFavoritos");
+    expect(fav.valor).toBe(0);
+    expect(fav.sinDato).toBeFalsy();
+  });
+
+  it("tasa de conversión: sin sesiones es sinDato, no 0", () => {
+    const t = construirTablero(entrada({ ga4: ga4Snap([ga4Fila({ sesiones: 0 })]) }));
+    expect(kpi(t, "ecommerce", "tasaConversion")).toMatchObject({ sinDato: true, variacion: null });
+    expect(t.trafico!.kpis.tasaConversion).toMatchObject({ sinDato: true });
   });
 
   it("sin datos en el periodo actual: sinDato y sin variación (aunque haya anterior)", () => {

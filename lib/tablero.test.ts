@@ -73,6 +73,20 @@ describe("tableroDesdeDemo", () => {
     expect(tablero.periodo.hasta).toBe("2026-11-25");
   }, 20_000);
 
+  it("acepta un rango personalizado y lo normaliza (recorta a ayer, invierte)", async () => {
+    const tablero = await tableroDesdeDemo({
+      cliente: { nombre: "B", slug: "b" },
+      escenario: "beco",
+      ahora,
+      seleccion: { tipo: "personalizado", desde: "2026-12-31", hasta: "2026-11-01" },
+    });
+    expect(tablero.periodo.personalizado).toBe(true);
+    expect(tablero.periodo.desde).toBe("2026-11-01");
+    expect(tablero.periodo.hasta).toBe("2026-11-25");
+    expect(tablero.limitesPeriodo?.maximo).toBe("2026-11-25");
+    expect(TableroCliente.safeParse(tablero).success).toBe(true);
+  }, 20_000);
+
   it("es determinista: el mismo día da el mismo tablero", async () => {
     const entrada = { cliente: { nombre: "B", slug: "b" }, escenario: "beco", ahora };
     const [a, b] = await Promise.all([tableroDesdeDemo(entrada), tableroDesdeDemo(entrada)]);

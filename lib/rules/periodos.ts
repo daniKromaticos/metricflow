@@ -1,4 +1,10 @@
-import { type PeriodoComparado, PresetPeriodo } from "@/lib/contracts";
+import {
+  type LimitesPeriodo,
+  type PeriodoComparado,
+  PRESET_POR_DEFECTO,
+  PresetPeriodo,
+  type SeleccionPeriodo,
+} from "@/lib/contracts";
 
 const MS_DIA = 86_400_000;
 
@@ -158,4 +164,68 @@ export function periodosDeTodosLosPresets(
     preset,
     periodo: calcularPeriodoPreset(ahora, preset, zona),
   }));
+}
+
+/** ¿Es una fecha "YYYY-MM-DD" real del calendario? */
+function fechaValida(fecha: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(fecha) && aFecha(deFecha(fecha)) === fecha;
+}
+
+/**
+ * Fechas elegibles en el calendario: `minimo` = primer día de la serie de 12 meses
+ * (`${ultimosMeses(ahora, 12)[0]}-01`) y `maximo` = ayer en `zona`.
+ */
+export function limitesDelPeriodo(
+  ahora: Date,
+  zona: string = ZONA_HORARIA_AGENCIA,
+): LimitesPeriodo {
+  return {
+    minimo: `${ultimosMeses(ahora, 12, zona)[0]}-01`,
+    maximo: sumarDias(hoyEnZona(ahora, zona), -1),
+  };
+}
+
+/**
+ * Periodo comparado de un rango personalizado. NUNCA lanza: recorta cada fecha a
+ * [minimo, maximo] (ver `limitesDelPeriodo`), invierte desde/hasta si vienen al revés y el
+ * anterior son los mismos N días justo antes. Sin `preset`, con `personalizado: true`. Si una
+ * fecha no es válida, devuelve el preset por defecto.
+ */
+export function calcularPeriodoPersonalizado(
+  ahora: Date,
+  desde: string,
+  hasta: string,
+  zona: string = ZONA_HORARIA_AGENCIA,
+): PeriodoComparado {
+  if (!fechaValida(desde) || !fechaValida(hasta)) {
+    return calcularPeriodoPreset(ahora, PRESET_POR_DEFECTO, zona);
+  }
+  const { minimo, maximo } = limitesDelPeriodo(ahora, zona);
+  const recortar = (f: string) => (f < minimo ? minimo : f > maximo ? maximo : f);
+  const a = recortar(desde);
+  const b = recortar(hasta);
+  const [d, h] = a <= b ? [a, b] : [b, a];
+  const dias = Math.round((deFecha(h) - deFecha(d)) / MS_DIA) + 1;
+  const anteriorHasta = sumarDias(d, -1);
+  const anteriorDesde = sumarDias(anteriorHasta, -(dias - 1));
+  return {
+    personalizado: true,
+    desde: d,
+    hasta: h,
+    anteriorDesde,
+    anteriorHasta,
+    mesParcial: hoyEnZona(ahora, zona).slice(0, 7),
+  };
+}
+
+/** Periodo de una selección del filtro global; sin selección, el preset por defecto. */
+export function resolverPeriodo(
+  ahora: Date,
+  seleccion?: SeleccionPeriodo,
+  zona: string = ZONA_HORARIA_AGENCIA,
+): PeriodoComparado {
+  if (seleccion?.tipo === "personalizado") {
+    return calcularPeriodoPersonalizado(ahora, seleccion.desde, seleccion.hasta, zona);
+  }
+  return calcularPeriodoPreset(ahora, seleccion?.preset ?? PRESET_POR_DEFECTO, zona);
 }

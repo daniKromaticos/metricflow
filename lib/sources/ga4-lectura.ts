@@ -105,6 +105,10 @@ async function leerEnTransaccion(
       eventosClave: f.keyEvents,
       transacciones: f.transactions,
       ingresos: f.revenue,
+      vistasProducto: f.itemViews,
+      agregadosCarrito: f.addToCarts,
+      agregadosFavoritos: f.addToWishlists,
+      iniciosCheckout: f.beginCheckouts,
       tiempoInteraccionSeg: f.engagementSeconds,
     })),
     paginas: paginas.map((p) => ({

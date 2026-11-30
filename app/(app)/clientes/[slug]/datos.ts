@@ -2,9 +2,9 @@ import "server-only";
 
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { leerPreset } from "@/components/tablero/periodo";
-import type { PresetPeriodo, SeccionTablero, TableroCliente } from "@/lib/contracts";
-import { SECCIONES_TABLERO } from "@/lib/contracts";
+import { leerSeleccion } from "@/components/tablero/periodo";
+import type { SeccionTablero, SeleccionPeriodo, TableroCliente } from "@/lib/contracts";
+import { PresetPeriodo } from "@/lib/contracts";
 import { esAgencia, puedeVerSeccion } from "@/lib/auth/autorizacion";
 import { requireUser } from "@/lib/dal";
 import { obtenerTableroCliente } from "@/lib/tablero";
@@ -13,41 +13,30 @@ import { obtenerTableroCliente } from "@/lib/tablero";
 export type ParametrosBusqueda = Promise<{ [clave: string]: string | string[] | undefined }>;
 
 /**
- * Tablero del cliente de la ruta para un preset. `cache` de React deduplica la llamada dentro
- * de un mismo request: la cabecera y la página piden el mismo (slug, preset) y el tablero se
- * calcula una sola vez. Cliente inexistente: null. Llamar siempre dentro de un <Suspense>.
+ * Tablero del cliente de la ruta para una selección de periodo. `cache` de React compara los
+ * argumentos por identidad, así que recibe primitivos (tipo + a + b) y reconstruye la selección:
+ * la cabecera y la página piden el mismo (slug, selección) y el tablero se calcula una sola vez.
+ * Cliente inexistente: null. Llamar siempre dentro de un <Suspense>.
  */
-const tableroPorSlug = cache(async (slug: string, preset: PresetPeriodo) =>
-  obtenerTableroCliente(slug, preset),
+const tableroPorSlug = cache(
+  async (slug: string, tipo: "preset" | "personalizado", a: string, b: string) => {
+    const seleccion: SeleccionPeriodo =
+      tipo === "personalizado"
+        ? { tipo: "personalizado", desde: a, hasta: b }
+        : { tipo: "preset", preset: PresetPeriodo.parse(a) };
+    return obtenerTableroCliente(slug, seleccion);
+  },
 );
 
-/** Preset de `?periodo=`; un valor inválido cae en el por defecto. */
-export async function cargarPreset(searchParams: ParametrosBusqueda): Promise<PresetPeriodo> {
-  return leerPreset((await searchParams).periodo);
+function tableroDe(slug: string, s: SeleccionPeriodo) {
+  return s.tipo === "personalizado"
+    ? tableroPorSlug(slug, "personalizado", s.desde, s.hasta)
+    : tableroPorSlug(slug, "preset", s.preset, "");
 }
 
-/**
- * Cabecera del tablero: tablero + qué puede ver y hacer el usuario. Falla con 404 igual que la
- * página de la sección (puedeVerSeccion) y, en Conexiones, para quien no es agencia, antes de
- * calcular el tablero.
- */
-export async function cargarCabecera(
-  params: Promise<{ slug: string }>,
-  preset: PresetPeriodo,
-  seccion: SeccionTablero | "conexiones",
-) {
-  const usuario = await requireUser();
-  const { slug } = await params;
-  if (seccion === "conexiones" ? !esAgencia(usuario) : !puedeVerSeccion(usuario, seccion)) {
-    notFound();
-  }
-  const tablero = await tableroPorSlug(slug, preset);
-  if (!tablero) notFound();
-  return {
-    tablero,
-    secciones: SECCIONES_TABLERO.filter((s) => puedeVerSeccion(usuario, s)),
-    esAgencia: esAgencia(usuario),
-  };
+/** Selección de `?desde=&hasta=` o `?periodo=`; lo inválido cae en el preset por defecto. */
+export async function cargarSeleccion(searchParams: ParametrosBusqueda): Promise<SeleccionPeriodo> {
+  return leerSeleccion(await searchParams);
 }
 
 /**
@@ -59,12 +48,12 @@ export async function cargarCabecera(
 export async function cargarSeccion(
   params: Promise<{ slug: string }>,
   seccion: SeccionTablero,
-  preset: PresetPeriodo,
-): Promise<{ tablero: TableroCliente; puedeConectar: boolean; preset: PresetPeriodo }> {
+  seleccion: SeleccionPeriodo,
+): Promise<{ tablero: TableroCliente; puedeConectar: boolean }> {
   const usuario = await requireUser();
   const { slug } = await params;
   if (!puedeVerSeccion(usuario, seccion)) notFound();
-  const tablero = await tableroPorSlug(slug, preset);
+  const tablero = await tableroDe(slug, seleccion);
   if (!tablero) notFound();
-  return { tablero, puedeConectar: esAgencia(usuario), preset };
+  return { tablero, puedeConectar: esAgencia(usuario) };
 }

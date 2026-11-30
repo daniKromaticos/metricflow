@@ -7,7 +7,7 @@ import type {
   GscSnapshot,
   Ga4Snapshot,
 } from "@/lib/contracts";
-import { crearKpi, kpisSiHayDatos, kpiVacio } from "./kpi";
+import { conAproximado, crearKpi, kpisSiHayDatos, kpiVacio } from "./kpi";
 import { filasMetaEnRango, type SeccionAnunciosCalculada } from "./tablero-anuncios";
 import { totalesGsc } from "./tablero-seo";
 import { totalesGa4, type SeccionTraficoCalculada } from "./tablero-trafico";
@@ -20,6 +20,7 @@ function conClaves(kpis: Record<string, Kpi>): KpiResumen[] {
 const TITULOS = {
   anuncios: "Anuncios (Meta Ads)",
   trafico: "Tráfico web (GA4)",
+  ecommerce: "Ecommerce (GA4)",
   seo: "Posicionamiento en Google",
 } as const;
 
@@ -60,7 +61,7 @@ export function grupoAnuncios(
   };
 }
 
-/** Grupo "Tráfico web (GA4)": usuarios, sesiones, conversiones y su parte orgánica. */
+/** Grupo "Tráfico web (GA4)": usuarios, sesiones, usuarios nuevos y su parte orgánica. */
 export function grupoTrafico(
   ga4: Ga4Snapshot | undefined,
   trafico: SeccionTraficoCalculada | null,
@@ -75,7 +76,7 @@ export function grupoTrafico(
       kpis: conClaves({
         usuarios: kpiVacio("Usuarios", "entero"),
         sesiones: kpiVacio("Sesiones", "entero"),
-        conversiones: kpiVacio("Conversiones", "decimal"),
+        usuariosNuevos: kpiVacio("Usuarios nuevos", "entero"),
         usuariosOrganicos: kpiVacio("Usuarios orgánicos", "entero"),
         sesionesOrganicas: kpiVacio("Sesiones orgánicas", "entero"),
       }),
@@ -88,18 +89,68 @@ export function grupoTrafico(
   const kpis = kpisSiHayDatos(a.hayDatos, {
     usuarios: k.usuarios,
     sesiones: k.sesiones,
-    conversiones: k.conversiones,
-    usuariosOrganicos: crearKpi(
-      "Usuarios orgánicos",
-      a.usuariosOrganicos,
-      hayPrev ? p.usuariosOrganicos : null,
-      "entero",
+    usuariosNuevos: k.usuariosNuevos,
+    usuariosOrganicos: conAproximado(
+      crearKpi(
+        "Usuarios orgánicos",
+        a.usuariosOrganicos,
+        hayPrev ? p.usuariosOrganicos : null,
+        "entero",
+      ),
+      !a.usuariosOrganicosExacto || (hayPrev && !p.usuariosOrganicosExacto),
     ),
     sesionesOrganicas: k.sesionesOrganicas,
   });
   return {
     clave: "trafico",
     titulo: TITULOS.trafico,
+    moneda: trafico.moneda,
+    conectado: true,
+    kpis: conClaves(kpis),
+  };
+}
+
+/**
+ * Grupo "Ecommerce (GA4)": embudo (vistas de producto, carrito, favoritos, checkout), compras,
+ * ingresos y tasa de conversión. Un contador en 0 se queda en 0 (la agencia ve que falta
+ * configurar el evento; lib/tablero.ts lo oculta al cliente).
+ */
+export function grupoEcommerce(
+  ga4: Ga4Snapshot | undefined,
+  trafico: SeccionTraficoCalculada | null,
+  periodo: PeriodoComparado,
+): GrupoResumen {
+  if (!ga4 || !trafico) {
+    return {
+      clave: "ecommerce",
+      titulo: TITULOS.ecommerce,
+      moneda: null,
+      conectado: false,
+      kpis: conClaves({
+        vistasProducto: kpiVacio("Vistas de producto", "entero"),
+        agregadosCarrito: kpiVacio("Agregados al carrito", "entero"),
+        agregadosFavoritos: kpiVacio("Agregados a favoritos", "entero"),
+        iniciosCheckout: kpiVacio("Inicios de checkout", "entero"),
+        compras: kpiVacio("Compras", "entero"),
+        ingresos: kpiVacio("Ingresos", "moneda"),
+        tasaConversion: kpiVacio("Tasa de conversión", "porcentaje"),
+      }),
+    };
+  }
+  const a = totalesGa4(ga4, periodo.desde, periodo.hasta);
+  const k = trafico.kpis;
+  const kpis = kpisSiHayDatos(a.hayDatos, {
+    vistasProducto: k.vistasProducto,
+    agregadosCarrito: k.agregadosCarrito,
+    agregadosFavoritos: k.agregadosFavoritos,
+    iniciosCheckout: k.iniciosCheckout,
+    compras: k.compras,
+    ingresos: k.ingresos,
+    tasaConversion: k.tasaConversion,
+  });
+  return {
+    clave: "ecommerce",
+    titulo: TITULOS.ecommerce,
     moneda: trafico.moneda,
     conectado: true,
     kpis: conClaves(kpis),

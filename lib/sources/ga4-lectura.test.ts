@@ -74,6 +74,10 @@ const diaria = (clientId: string, date: string) => ({
   keyEvents: 1.5,
   transactions: 1,
   revenue: 12.34,
+  itemViews: 50,
+  addToCarts: 20,
+  addToWishlists: 4,
+  beginCheckouts: 9,
   engagementSeconds: 30,
   currency: "EUR",
   syncedAt: new Date(),
@@ -152,6 +156,12 @@ describe("leerSnapshotGa4", () => {
     });
     expect(s.filas.map((f) => f.fecha)).toEqual(["2026-11-02", "2026-11-26"]);
     expect(s.filas[0]).toMatchObject({ eventosClave: 1.5, ingresos: 12.34 });
+    expect(s.filas[0]).toMatchObject({
+      vistasProducto: 50,
+      agregadosCarrito: 20,
+      agregadosFavoritos: 4,
+      iniciosCheckout: 9,
+    });
     expect(s.paginas.map((p) => p.ruta)).toEqual(["/a", "/b"]);
     expect(s.usuariosPorRango).toEqual([
       { desde: "2026-10-29", hasta: "2026-11-25", usuariosActivos: 100, usuariosOrganicos: 40 },

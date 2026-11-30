@@ -56,6 +56,10 @@ function ga4Fila(p: Partial<Ga4FilaDiaria>): Ga4FilaDiaria {
     sesionesConInteraccion: 6,
     eventosClave: 1,
     transacciones: 0,
+    vistasProducto: 0,
+    agregadosCarrito: 0,
+    agregadosFavoritos: 0,
+    iniciosCheckout: 0,
     ingresos: 0,
     tiempoInteraccionSeg: 100,
     ...p,
@@ -133,6 +137,7 @@ describe("construirTablero: fuentes ausentes", () => {
     expect(t.resumen!.grupos.map((g) => [g.clave, g.conectado])).toEqual([
       ["anuncios", false],
       ["trafico", false],
+      ["ecommerce", false],
       ["seo", false],
     ]);
     for (const g of t.resumen!.grupos) {
@@ -308,6 +313,9 @@ describe("construirTablero: tráfico", () => {
     expect(k.tiempoInteraccionMedio.valor).toBeCloseTo(10);
     expect(k.conversiones.valor).toBe(4);
     expect(k.ingresos.valor).toBe(50);
+    expect(k.compras).toMatchObject({ valor: 0, formato: "entero" });
+    expect(k.tasaConversion).toMatchObject({ valor: 0, formato: "porcentaje" });
+    expect(k.vistasProducto).toMatchObject({ valor: 0, anterior: 0 });
     expect(t.trafico!.canales.map((c) => c.canal)).toEqual(["Organic Search", "Direct"]);
     expect(t.trafico!.canales[0]!.proporcion).toBeCloseTo(0.75);
     expect(kr(t, "trafico", "sesionesOrganicas").valor).toBe(30);

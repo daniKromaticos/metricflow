@@ -46,6 +46,12 @@ export const Kpi = z.object({
    * muestra "—" en vez de `valor` (que vale 0) y no muestra variación.
    */
   sinDato: z.boolean().optional(),
+  /**
+   * true si `valor` (o `anterior`) es una ESTIMACIÓN: cifras no sumables (usuarios de GA4,
+   * alcance de Meta) en un rango sin total exacto guardado, p. ej. un periodo personalizado.
+   * La UI lo marca "aprox.".
+   */
+  aproximado: z.boolean().optional(),
 });
 export type Kpi = z.infer<typeof Kpi>;
 
@@ -75,11 +81,32 @@ export const PresetPeriodo = z.enum(["7d", "28d", "90d", "este_mes", "mes_pasado
 export type PresetPeriodo = z.infer<typeof PresetPeriodo>;
 export const PRESET_POR_DEFECTO: PresetPeriodo = "28d";
 
+/**
+ * Periodo elegido en el filtro global: un preset (cifras exactas) o un rango personalizado
+ * del calendario (?desde=&hasta=). lib/rules normaliza el personalizado para que nunca dé
+ * error: recorta a [limites.minimo, limites.maximo] (máximo = ayer), invierte desde/hasta si
+ * vienen al revés y el anterior es el mismo número de días justo antes. Si no se puede
+ * normalizar (fechas inválidas), se usa el preset por defecto.
+ */
+export const SeleccionPeriodo = z.discriminatedUnion("tipo", [
+  z.object({ tipo: z.literal("preset"), preset: PresetPeriodo }),
+  z.object({ tipo: z.literal("personalizado"), desde: fecha, hasta: fecha }),
+]);
+export type SeleccionPeriodo = z.infer<typeof SeleccionPeriodo>;
+
+/** Fechas elegibles en el calendario: lo que cubre el histórico sincronizado, hasta ayer. */
+export const LimitesPeriodo = z
+  .object({ minimo: fecha, maximo: fecha })
+  .refine((l) => l.minimo <= l.maximo, { message: "minimo debe ser ≤ maximo" });
+export type LimitesPeriodo = z.infer<typeof LimitesPeriodo>;
+
 /** Periodo actual y el anterior (de igual duración salvo en los presets de mes). */
 export const PeriodoComparado = z
   .object({
     /** Preset que lo generó. Opcional para productores previos (ausente = "28d"). */
     preset: PresetPeriodo.optional(),
+    /** true si es un rango personalizado del calendario (entonces `preset` va ausente). */
+    personalizado: z.boolean().optional(),
     desde: fecha,
     hasta: fecha,
     anteriorDesde: fecha,
@@ -111,7 +138,7 @@ export const ActualizacionFuentes = z.object({
  * lib/tablero.ts le quita los KPIs sin dato o con valor 0, los grupos que se quedan vacíos o
  * sin conectar y la evolución mensual.
  */
-export const ClaveGrupoResumen = z.enum(["anuncios", "trafico", "seo"]);
+export const ClaveGrupoResumen = z.enum(["anuncios", "trafico", "ecommerce", "seo"]);
 export type ClaveGrupoResumen = z.infer<typeof ClaveGrupoResumen>;
 
 /** Kpi con clave estable dentro de su grupo (la UI la usa como key y en tests). */
@@ -134,8 +161,8 @@ export const GrupoResumen = z.object({
 export type GrupoResumen = z.infer<typeof GrupoResumen>;
 
 export const SeccionResumen = z.object({
-  /** Orden fijo: anuncios, trafico, seo (al cliente pueden faltarle grupos). */
-  grupos: z.array(GrupoResumen).max(3),
+  /** Orden fijo: anuncios, trafico, ecommerce, seo (al cliente pueden faltarle grupos). */
+  grupos: z.array(GrupoResumen).max(4),
   /** Series mensuales (solo agencia; al cliente le llega vacía). */
   evolucion: z.array(SerieMensual),
 });
@@ -210,6 +237,13 @@ export const SeccionTrafico = z.object({
     tiempoInteraccionMedio: Kpi,
     conversiones: Kpi,
     ingresos: Kpi,
+    /** Embudo de ecommerce (eventos de GA4). tasaConversion = compras / sesiones (0..1). */
+    vistasProducto: Kpi,
+    agregadosCarrito: Kpi,
+    agregadosFavoritos: Kpi,
+    iniciosCheckout: Kpi,
+    compras: Kpi,
+    tasaConversion: Kpi,
   }),
   evolucion: z.array(SerieMensual),
   canales: z.array(
@@ -442,6 +476,8 @@ export const TableroCliente = z.object({
     logoVersion: z.string().nullable().optional(),
   }),
   periodo: PeriodoComparado,
+  /** Fechas elegibles en el calendario. Opcional para productores previos. */
+  limitesPeriodo: LimitesPeriodo.optional(),
   actualizacion: ActualizacionFuentes,
   /** Cada sección es null si su fuente no está conectada para el cliente. */
   resumen: SeccionResumen.nullable(),

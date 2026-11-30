@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { Cabecera } from "../cabecera";
+import { TransicionSeccion } from "@/components/tablero/transicion-seccion";
 import { TarjetaLogo, TarjetaLogoCargando } from "@/components/conexiones/tarjeta-logo";
 import { FormularioGa4 } from "@/components/conexiones/formulario-ga4";
 import { TarjetaGa4, TarjetaGa4Cargando } from "@/components/conexiones/tarjeta-ga4";
@@ -32,15 +32,13 @@ async function Guardia({ children }: { children: React.ReactNode }) {
 
 export default function PaginaConexiones({ params }: PageProps<"/clientes/[slug]/conexiones">) {
   return (
-    <>
-      {/* Conexiones no depende del periodo: cabecera sin selector ni rango. */}
-      <Cabecera params={params} seccion="conexiones" />
+    <TransicionSeccion>
       <Suspense fallback={<TarjetaGa4Cargando />}>
         <Guardia>
           <Contenido params={params} />
         </Guardia>
       </Suspense>
-    </>
+    </TransicionSeccion>
   );
 }
 
