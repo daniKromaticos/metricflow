@@ -28,11 +28,21 @@ describe("NavegacionSecciones", () => {
   });
 
   it("conserva el periodo en los enlaces, salvo Conexiones; el por defecto se omite", () => {
-    const con = html({ slug: "beco", secciones: TODAS, mostrarConexiones: true, preset: "90d" });
+    const con = html({
+      slug: "beco",
+      secciones: TODAS,
+      mostrarConexiones: true,
+      seleccion: { tipo: "preset", preset: "90d" },
+    });
     expect(con).toContain('href="/clientes/beco?periodo=90d"');
     expect(con).toContain('href="/clientes/beco/trafico?periodo=90d"');
     expect(con).toContain('href="/clientes/beco/conexiones"');
-    const sin = html({ slug: "beco", secciones: TODAS, mostrarConexiones: true, preset: "28d" });
+    const sin = html({
+      slug: "beco",
+      secciones: TODAS,
+      mostrarConexiones: true,
+      seleccion: { tipo: "preset", preset: "28d" },
+    });
     expect(sin).not.toContain("periodo=");
   });
 });

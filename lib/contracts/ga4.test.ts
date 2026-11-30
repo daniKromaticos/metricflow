@@ -13,6 +13,10 @@ const fila = {
   transacciones: 3,
   ingresos: 249.9,
   tiempoInteraccionSeg: 5400,
+  vistasProducto: 0,
+  agregadosCarrito: 40,
+  agregadosFavoritos: 0,
+  iniciosCheckout: 9,
 };
 
 const snapshot = {

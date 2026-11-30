@@ -13,34 +13,28 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-import { cargarCabecera, cargarSeccion } from "./datos";
+import { cargarSeccion } from "./datos";
 
+const SEL = { tipo: "preset", preset: "28d" } as const;
 const params = Promise.resolve({ slug: "beco" });
 const cliente = { rol: "cliente", email: "c@x.com", clienteId: "1" };
 const equipo = { rol: "equipo", email: "e@x.com" };
 
-describe("cargarCabecera y cargarSeccion fallan igual", () => {
+describe("cargarSeccion", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    obtenerTableroCliente.mockResolvedValue({ cliente: { slug: "beco" } });
+    obtenerTableroCliente.mockResolvedValue({ cliente: { slug: "beco" }, periodo: {} });
   });
 
-  it("un cliente en una sección que no es Resumen: 404 en ambas, sin calcular el tablero", async () => {
+  it("un cliente en una sección que no es Resumen: 404 sin calcular el tablero", async () => {
     requireUser.mockResolvedValue(cliente);
-    await expect(cargarCabecera(params, "28d", "seo")).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(cargarSeccion(params, "seo", "28d")).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(cargarSeccion(params, "seo", SEL)).rejects.toThrow("NEXT_NOT_FOUND");
     expect(obtenerTableroCliente).not.toHaveBeenCalled();
   });
 
-  it("un cliente en Conexiones: 404 sin calcular el tablero", async () => {
-    requireUser.mockResolvedValue(cliente);
-    await expect(cargarCabecera(params, "28d", "conexiones")).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(obtenerTableroCliente).not.toHaveBeenCalled();
-  });
-
-  it("la agencia sí carga la cabecera", async () => {
+  it("la agencia carga la sección y puede conectar", async () => {
     requireUser.mockResolvedValue(equipo);
-    const r = await cargarCabecera(params, "28d", "conexiones");
-    expect(r.esAgencia).toBe(true);
+    const r = await cargarSeccion(params, "seo", SEL);
+    expect(r.puedeConectar).toBe(true);
   });
 });

@@ -56,11 +56,13 @@ describe("obtenerDiario", () => {
       .mockResolvedValueOnce([fx.paginaUno])
       .mockResolvedValueOnce([fx.paginaDos])
       .mockResolvedValueOnce([fx.totales])
-      .mockResolvedValueOnce([fx.paginas]);
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
 
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
 
-    expect(runReport).toHaveBeenCalledTimes(4);
+    // 2 páginas del diario + totales + páginas + embudo.
+    expect(runReport).toHaveBeenCalledTimes(5);
     expect(runReport.mock.calls[0]![0]).toMatchObject({
       property: "properties/111111111",
       limit: 100000,
@@ -117,7 +119,8 @@ describe("obtenerDiario", () => {
     runReport
       .mockResolvedValueOnce([fx.respuestaImposible])
       .mockResolvedValueOnce([fx.totales])
-      .mockResolvedValueOnce([fx.paginas]);
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
     await expect(crearFuenteGa4().obtenerDiario(consulta)).rejects.toThrow(/formato inesperado/);
   });
 
@@ -177,7 +180,8 @@ describe("obtenerDiario: casos límite", () => {
         },
       ])
       .mockResolvedValueOnce([fx.totales])
-      .mockResolvedValueOnce([fx.paginas]);
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
     expect(snap.filas).toHaveLength(2);
     expect(snap.filas[0]).toMatchObject({
@@ -194,7 +198,8 @@ describe("obtenerDiario: casos límite", () => {
     runReport
       .mockResolvedValueOnce([{ rows: [fila("", "5", "")], rowCount: 1, metadata: fx.metadata }])
       .mockResolvedValueOnce([fx.totales])
-      .mockResolvedValueOnce([fx.paginas]);
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
     expect(snap.filas[0]).toMatchObject({ canal: "(not set)", campana: "(not set)" });
   });
@@ -205,6 +210,112 @@ describe("obtenerDiario: casos límite", () => {
     ]);
     await expect(crearFuenteGa4().obtenerDiario(consulta)).rejects.toThrow(/demasiadas filas/);
     expect(runReport).toHaveBeenCalledTimes(50);
+  });
+});
+
+describe("obtenerDiario: embudo de ecommerce", () => {
+  it("pide eventCount por eventName con inListFilter y lo fusiona por día × canal × campaña", async () => {
+    runReport
+      .mockResolvedValueOnce([fx.paginaUno])
+      .mockResolvedValueOnce([fx.paginaDos])
+      .mockResolvedValueOnce([fx.totales])
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosEmbudo]);
+
+    const snap = await crearFuenteGa4().obtenerDiario(consulta);
+
+    // 2 páginas del diario + totales + páginas + 1 del embudo.
+    expect(runReport).toHaveBeenCalledTimes(5);
+    expect(runReport.mock.calls[4]![0]).toMatchObject({
+      dimensions: [
+        { name: "date" },
+        { name: "sessionDefaultChannelGroup" },
+        { name: "sessionCampaignName" },
+        { name: "eventName" },
+      ],
+      metrics: [{ name: "eventCount" }],
+      dimensionFilter: {
+        filter: {
+          fieldName: "eventName",
+          inListFilter: {
+            values: ["view_item", "add_to_cart", "add_to_wishlist", "begin_checkout"],
+          },
+        },
+      },
+      offset: 0,
+    });
+    const organica = snap.filas.find((f) => f.canal === "Organic Search")!;
+    expect(organica).toMatchObject({
+      sesiones: 120,
+      vistasProducto: 40,
+      agregadosCarrito: 14,
+      agregadosFavoritos: 0,
+      iniciosCheckout: 5,
+    });
+    // Filas sin eventos: embudo en 0 (page_view no es del embudo y se ignora).
+    expect(snap.filas.find((f) => f.canal === "Direct")).toMatchObject({
+      vistasProducto: 0,
+      agregadosCarrito: 0,
+      agregadosFavoritos: 0,
+      iniciosCheckout: 0,
+    });
+    // Clave solo presente en el informe de eventos: entra con el resto a 0.
+    expect(snap.filas).toHaveLength(5);
+    expect(snap.filas.find((f) => f.canal === "Email")).toEqual({
+      fecha: "2026-11-20",
+      canal: "Email",
+      campana: "lanzamiento",
+      sesiones: 0,
+      usuariosActivos: 0,
+      usuariosNuevos: 0,
+      sesionesConInteraccion: 0,
+      eventosClave: 0,
+      transacciones: 0,
+      ingresos: 0,
+      vistasProducto: 0,
+      agregadosCarrito: 0,
+      agregadosFavoritos: 3,
+      iniciosCheckout: 0,
+      tiempoInteraccionSeg: 0,
+    });
+  });
+
+  it("sin eventos en el informe, todo el embudo vale 0 sin error", async () => {
+    runReport
+      .mockResolvedValueOnce([fx.paginaUno])
+      .mockResolvedValueOnce([fx.paginaDos])
+      .mockResolvedValueOnce([fx.totales])
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
+    const snap = await crearFuenteGa4().obtenerDiario(consulta);
+    expect(
+      snap.filas.every(
+        (f) =>
+          f.vistasProducto + f.agregadosCarrito + f.agregadosFavoritos + f.iniciosCheckout === 0,
+      ),
+    ).toBe(true);
+  });
+
+  it("pagina el informe de eventos y suma las filas de una misma clave", async () => {
+    const e = (nombre: string, n: string) => ({
+      dimensionValues: [
+        { value: "20261120" },
+        { value: "Organic Search" },
+        { value: "(organic)" },
+        { value: nombre },
+      ],
+      metricValues: [{ value: n }],
+    });
+    runReport
+      .mockResolvedValueOnce([fx.paginaUno])
+      .mockResolvedValueOnce([fx.paginaDos])
+      .mockResolvedValueOnce([fx.totales])
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([{ rows: [e("add_to_cart", "4")], rowCount: 2 }])
+      .mockResolvedValueOnce([{ rows: [e("add_to_cart", "6")], rowCount: 2 }]);
+    const snap = await crearFuenteGa4().obtenerDiario(consulta);
+    expect(runReport.mock.calls[5]![0]).toMatchObject({ offset: 1 });
+    expect(snap.filas.find((f) => f.canal === "Organic Search")!.agregadosCarrito).toBe(10);
   });
 });
 
@@ -245,13 +356,14 @@ describe("obtenerDiario: rowCount ausente", () => {
       .mockResolvedValueOnce([{ rows: completa, metadata: fx.metadata }])
       .mockResolvedValueOnce([{ rows: [f(100_000)], metadata: fx.metadata }])
       .mockResolvedValueOnce([fx.totales])
-      .mockResolvedValueOnce([fx.paginas]);
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
 
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
 
     expect(snap.filas).toHaveLength(100_001);
     expect(runReport.mock.calls[1]![0]).toMatchObject({ offset: 100_000 });
-  });
+  }, 30_000); // Genera muchas filas: bajo carga del gate puede superar los 5 s por defecto.
 });
 
 describe("obtenerTotales", () => {

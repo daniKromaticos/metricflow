@@ -1,9 +1,9 @@
 import { Suspense } from "react";
+import { TransicionSeccion } from "@/components/tablero/transicion-seccion";
 import { Aparicion } from "@/components/tablero/aparicion";
 import { SeccionCargando } from "@/components/tablero/seccion";
 import { SeccionAnuncios } from "@/components/tablero/seccion-anuncios";
-import { Cabecera } from "../cabecera";
-import { cargarPreset, cargarSeccion, type ParametrosBusqueda } from "../datos";
+import { cargarSeleccion, cargarSeccion, type ParametrosBusqueda } from "../datos";
 
 export const metadata = { title: "Anuncios · MetricFlow" };
 
@@ -12,12 +12,11 @@ export default function PaginaAnuncios({
   searchParams,
 }: PageProps<"/clientes/[slug]/anuncios">) {
   return (
-    <>
-      <Cabecera params={params} searchParams={searchParams} seccion={"anuncios"} />
+    <TransicionSeccion>
       <Suspense fallback={<SeccionCargando />}>
         <Contenido params={params} searchParams={searchParams} />
       </Suspense>
-    </>
+    </TransicionSeccion>
   );
 }
 
@@ -31,7 +30,7 @@ async function Contenido({
   const { tablero, puedeConectar } = await cargarSeccion(
     params,
     "anuncios",
-    await cargarPreset(searchParams),
+    await cargarSeleccion(searchParams),
   );
   return (
     <Aparicion>

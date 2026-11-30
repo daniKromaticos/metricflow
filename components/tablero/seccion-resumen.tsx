@@ -13,6 +13,7 @@ const FUENTE_DE_GRUPO: Record<
 > = {
   anuncios: { nombre: "Meta Ads", clave: "metaAds" },
   trafico: { nombre: "Google Analytics", clave: "ga4" },
+  ecommerce: { nombre: "Google Analytics", clave: "ga4" },
   seo: { nombre: "Search Console", clave: "gsc" },
 };
 
@@ -42,6 +43,20 @@ export function SeccionResumen({
     );
   }
   const { grupos, evolucion } = resumen;
+  // Tráfico y ecommerce comparten fuente (GA4): se muestra una sola vez.
+  const fuentes = [
+    ...new Map(
+      grupos
+        .filter((g) => g.conectado)
+        .map((g) => [
+          FUENTE_DE_GRUPO[g.clave].nombre,
+          {
+            nombre: FUENTE_DE_GRUPO[g.clave].nombre,
+            actualizacion: actualizacion[FUENTE_DE_GRUPO[g.clave].clave] ?? null,
+          },
+        ]),
+    ).values(),
+  ];
   const moneda = grupos.find((g) => g.moneda !== null)?.moneda ?? undefined;
 
   return (
@@ -50,15 +65,10 @@ export function SeccionResumen({
         id="titulo-resumen"
         titulo="Resumen"
         descripcion="Los indicadores clave del periodo, comparados con el periodo anterior."
-        fuentes={grupos
-          .filter((g) => g.conectado)
-          .map((g) => ({
-            nombre: FUENTE_DE_GRUPO[g.clave].nombre,
-            actualizacion: actualizacion[FUENTE_DE_GRUPO[g.clave].clave] ?? null,
-          }))}
+        fuentes={fuentes}
       />
       {grupos.length === 0 ? (
-        <Card>
+        <Card data-tour="resumen-vacio">
           <CardContent className="flex flex-col items-center gap-2 py-12 text-center">
             <BarChart3 className="size-8 text-muted-foreground" aria-hidden="true" />
             <p className="font-medium">Todavía no hay datos para este periodo.</p>
@@ -92,12 +102,21 @@ function GrupoKpis({
 }) {
   const id = `grupo-resumen-${grupo.clave}`;
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
+    <section
+      aria-labelledby={id}
+      data-tour={`grupo-${grupo.clave}`}
+      className="flex flex-col gap-3"
+    >
       <h3 id={id} className="text-base font-semibold tracking-tight">
         {grupo.titulo}
       </h3>
       {grupo.conectado ? (
-        <RejillaKpis periodo={periodo} moneda={grupo.moneda ?? undefined} kpis={grupo.kpis} />
+        <RejillaKpis
+          grupo={grupo.clave}
+          periodo={periodo}
+          moneda={grupo.moneda ?? undefined}
+          kpis={grupo.kpis}
+        />
       ) : (
         <Card size="sm">
           <CardContent className="flex items-center gap-3">

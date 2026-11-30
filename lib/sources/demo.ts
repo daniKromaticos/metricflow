@@ -203,6 +203,22 @@ function filasGa4Dia(escenario: string, dia: number): Ga4FilaDiaria[] {
         Math.round(sesiones * c.interaccion * ruido(r, 0.05)),
       );
       const transacciones = Math.round(sesiones * c.conversion * ruido(r, 0.25));
+      // Generador propio: no altera la secuencia de las demás métricas.
+      const re = aleatorio(escenario, "ga4-embudo", fecha, c.canal, f.campana);
+      // Embudo coherente: vistas > carrito > checkout > compras; favoritos, fracción de las vistas.
+      const iniciosCheckout = Math.max(
+        transacciones,
+        Math.round(transacciones * (1.8 + 0.8 * re())),
+      );
+      const agregadosCarrito = Math.max(
+        iniciosCheckout,
+        Math.round(iniciosCheckout * (1.6 + 0.8 * re())),
+      );
+      const vistasProducto = Math.max(
+        agregadosCarrito + 1,
+        Math.round(agregadosCarrito * (3 + 2 * re())),
+      );
+      const agregadosFavoritos = Math.round(vistasProducto * (0.03 + 0.05 * re()));
       filas.push({
         fecha,
         canal: c.canal,
@@ -214,6 +230,10 @@ function filasGa4Dia(escenario: string, dia: number): Ga4FilaDiaria[] {
         eventosClave: Math.round(sesiones * 0.035 * ruido(r, 0.3)),
         transacciones,
         ingresos: redondear(transacciones * c.ticket * ruido(r, 0.15), 2),
+        vistasProducto,
+        agregadosCarrito,
+        agregadosFavoritos,
+        iniciosCheckout,
         tiempoInteraccionSeg: redondear(conInteraccion * c.segundos * ruido(r, 0.12), 1),
       });
     }

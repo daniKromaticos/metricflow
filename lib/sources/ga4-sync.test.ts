@@ -54,6 +54,10 @@ const fila = (fecha: string, canal = "Direct", sesiones = 10): Ga4FilaDiaria => 
   eventosClave: 1,
   transacciones: 0,
   ingresos: 0,
+  vistasProducto: 0,
+  agregadosCarrito: 0,
+  agregadosFavoritos: 0,
+  iniciosCheckout: 0,
   tiempoInteraccionSeg: 30,
 });
 
@@ -107,6 +111,34 @@ const fuenteDe = async (clientId: string) =>
 
 const AHORA = new Date("2026-11-26T10:00:00Z");
 const DESPUES = new Date("2026-11-27T08:00:00Z");
+
+describe("sincronizarGa4: embudo", () => {
+  it("guarda las columnas del embudo", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente } = fuenteFalsa([
+      {
+        ...fila("2026-11-25"),
+        vistasProducto: 100,
+        agregadosCarrito: 30,
+        agregadosFavoritos: 7,
+        iniciosCheckout: 12,
+      },
+    ]);
+    await sincronizarGa4({
+      clientId,
+      fuente,
+      baseDeDatos,
+      ahora: new Date("2026-11-26T10:00:00Z"),
+    });
+    const [guardada] = await filasDe(clientId);
+    expect(guardada).toMatchObject({
+      itemViews: 100,
+      addToCarts: 30,
+      addToWishlists: 7,
+      beginCheckouts: 12,
+    });
+  });
+});
 
 describe("sincronizarGa4", () => {
   it("primera sincronización: rellena el histórico completo hasta hoy", async () => {

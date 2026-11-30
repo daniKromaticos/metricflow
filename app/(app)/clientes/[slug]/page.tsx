@@ -1,20 +1,19 @@
 import { Suspense } from "react";
+import { TransicionSeccion } from "@/components/tablero/transicion-seccion";
 import { Aparicion } from "@/components/tablero/aparicion";
 import { SeccionResumen } from "@/components/tablero/seccion-resumen";
 import { SeccionCargando } from "@/components/tablero/seccion";
-import { Cabecera } from "./cabecera";
-import { cargarPreset, cargarSeccion, type ParametrosBusqueda } from "./datos";
+import { cargarSeleccion, cargarSeccion, type ParametrosBusqueda } from "./datos";
 
 export const metadata = { title: "Resumen · MetricFlow" };
 
 export default function PaginaResumen({ params, searchParams }: PageProps<"/clientes/[slug]">) {
   return (
-    <>
-      <Cabecera params={params} searchParams={searchParams} seccion={"resumen"} />
+    <TransicionSeccion>
       <Suspense fallback={<SeccionCargando />}>
         <Contenido params={params} searchParams={searchParams} />
       </Suspense>
-    </>
+    </TransicionSeccion>
   );
 }
 
@@ -28,7 +27,7 @@ async function Contenido({
   const { tablero, puedeConectar } = await cargarSeccion(
     params,
     "resumen",
-    await cargarPreset(searchParams),
+    await cargarSeleccion(searchParams),
   );
   return (
     <Aparicion>

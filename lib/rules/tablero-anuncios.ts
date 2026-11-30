@@ -10,7 +10,8 @@ import type {
 import {
   crearKpi,
   dividir,
-  estimarNoSumable,
+  conAproximado,
+  estimarNoSumableDetalle,
   kpisSiHayDatos,
   porDescYTexto,
   serieMensual,
@@ -42,10 +43,19 @@ export function mesesMetaCubiertos(meta: MetaAdsSnapshot, meses: readonly string
  * viene en `alcancePorRango`, si no la suma de alcances de las filas) por cuota de impresiones.
  */
 export function alcanceEnRango(meta: MetaAdsSnapshot, desde: string, hasta: string): number {
+  return alcanceEnRangoDetalle(meta, desde, hasta).valor;
+}
+
+/** Como `alcanceEnRango`, e indica si el valor es exacto (true) o estimado (false). */
+export function alcanceEnRangoDetalle(
+  meta: MetaAdsSnapshot,
+  desde: string,
+  hasta: string,
+): { valor: number; exacto: boolean } {
   const impresiones = (d: string, h: string) =>
     suma(filasMetaEnRango(meta, d, h).map((f) => f.impresiones));
   const cota = suma(filasMetaEnRango(meta, desde, hasta).map((f) => f.alcance));
-  return estimarNoSumable(
+  return estimarNoSumableDetalle(
     desde,
     hasta,
     meta.alcancePorRango.map((r) => ({ desde: r.desde, hasta: r.hasta, valor: r.alcance })),
@@ -260,8 +270,10 @@ export function construirAnuncios(
     return ra[k] === null ? { ...kpi, sinDato: true } : kpi;
   };
 
-  const alcanceA = alcanceEnRango(meta, periodo.desde, periodo.hasta);
-  const alcanceP = alcanceEnRango(meta, periodo.anteriorDesde, periodo.anteriorHasta);
+  const alcanceA = alcanceEnRangoDetalle(meta, periodo.desde, periodo.hasta);
+  const alcanceP = alcanceEnRangoDetalle(meta, periodo.anteriorDesde, periodo.anteriorHasta);
+  const kpiAlcance = crearKpi("Alcance", alcanceA.valor, prev(alcanceP.valor), "entero");
+  const alcanceAproximado = !alcanceA.exacto || (kpiAlcance.anterior !== null && !alcanceP.exacto);
 
   const cubiertos = mesesMetaCubiertos(meta, meses);
   const mensual = (
@@ -278,7 +290,7 @@ export function construirAnuncios(
     kpis: kpisSiHayDatos(filasA.length > 0, {
       gasto: crearKpi("Gasto", a.gasto, prev(p.gasto), "moneda"),
       impresiones: crearKpi("Impresiones", a.impresiones, prev(p.impresiones), "entero"),
-      alcance: crearKpi("Alcance", alcanceA, prev(alcanceP), "entero"),
+      alcance: conAproximado(kpiAlcance, alcanceAproximado),
       clicsEnlace: crearKpi("Clics en el enlace", a.clicsEnlace, prev(p.clicsEnlace), "entero"),
       ctr: kpiRatio("CTR", "ctr", "porcentaje"),
       cpc: kpiRatio("CPC", "cpc", "moneda", true),

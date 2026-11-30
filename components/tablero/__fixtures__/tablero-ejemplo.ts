@@ -160,9 +160,23 @@ export const tableroEjemplo: TableroCliente = {
         kpis: [
           kpiR("usuarios", "Usuarios", 14250, 13100, "entero"),
           kpiR("sesiones", "Sesiones", 19800, 18400, "entero"),
-          kpiR("conversiones", "Conversiones", 412, 361, "decimal"),
           kpiR("usuariosOrganicos", "Usuarios orgánicos", 6180, 5920, "entero"),
           kpiR("sesionesOrganicas", "Sesiones orgánicas", 7940, 7610, "entero"),
+        ],
+      },
+      {
+        clave: "ecommerce",
+        titulo: "Ecommerce (GA4)",
+        moneda: "ARS",
+        conectado: true,
+        kpis: [
+          kpiR("vistasProducto", "Vistas de producto", 31200, 28900, "entero"),
+          kpiR("agregadosCarrito", "Agregados al carrito", 2140, 1890, "entero"),
+          kpiR("agregadosFavoritos", "Agregados a favoritos", 0, 0, "entero"),
+          kpiR("iniciosCheckout", "Inicios de checkout", 980, 870, "entero"),
+          kpiR("compras", "Compras", 412, 361, "entero"),
+          kpiR("ingresos", "Ingresos", 9480000, 8120000, "moneda"),
+          kpiR("tasaConversion", "Tasa de conversión", 0.0208, 0.0196, "porcentaje"),
         ],
       },
       {
@@ -245,6 +259,12 @@ export const tableroEjemplo: TableroCliente = {
       tiempoInteraccionMedio: kpi("Tiempo de interacción medio", 134, 141, "duracion"),
       conversiones: kpi("Conversiones", 412, 361, "entero"),
       ingresos: kpi("Ingresos", 9480000, 8120000, "moneda"),
+      vistasProducto: kpi("Vistas de producto", 31200, 28900, "entero"),
+      agregadosCarrito: kpi("Agregados al carrito", 2140, 1890, "entero"),
+      agregadosFavoritos: kpi("Agregados a favoritos", 0, 0, "entero"),
+      iniciosCheckout: kpi("Inicios de checkout", 980, 870, "entero"),
+      compras: kpi("Compras", 412, 361, "entero"),
+      tasaConversion: kpi("Tasa de conversión", 0.0208, 0.0196, "porcentaje"),
     },
     evolucion: [
       serie("usuarios", "Usuarios", "entero", 9800, 15200),

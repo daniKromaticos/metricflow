@@ -88,3 +88,36 @@ export const lote = {
     { metadata: { timeZone: "Europe/Madrid" }, rows: paginas.rows },
   ],
 };
+
+/** Informe del embudo sin eventos (la propiedad no envía ninguno de los 4). */
+export const eventosVacio = { rows: [], rowCount: 0 };
+
+/**
+ * Informe del embudo (date, canal, campaña, eventName | eventCount). Incluye una clave que NO existe
+ * en el informe diario (Email / lanzamiento) y un evento ajeno que debe ignorarse.
+ */
+export const eventosEmbudo = {
+  rows: [
+    {
+      dimensionValues: [v("20261120"), v("Organic Search"), v("(organic)"), v("add_to_cart")],
+      metricValues: [v("14")],
+    },
+    {
+      dimensionValues: [v("20261120"), v("Organic Search"), v("(organic)"), v("begin_checkout")],
+      metricValues: [v("5")],
+    },
+    {
+      dimensionValues: [v("20261120"), v("Organic Search"), v("(organic)"), v("view_item")],
+      metricValues: [v("40")],
+    },
+    {
+      dimensionValues: [v("20261120"), v("Email"), v("lanzamiento"), v("add_to_wishlist")],
+      metricValues: [v("3")],
+    },
+    {
+      dimensionValues: [v("20261120"), v("Direct"), v("(not set)"), v("page_view")],
+      metricValues: [v("999")],
+    },
+  ],
+  rowCount: 5,
+};

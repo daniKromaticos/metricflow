@@ -1,41 +1,42 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { ChevronLeft } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  PRESET_POR_DEFECTO,
-  type PresetPeriodo,
-  type SeccionTablero,
-  type TableroCliente,
-} from "@/lib/contracts";
+import type { SeccionTablero } from "@/lib/contracts";
 import { LogoCliente } from "@/components/clientes/logo-cliente";
+import { BarraPeriodo } from "./barra-periodo";
 import { DistintivoDemo } from "./distintivos";
-import { formatearRango } from "./formato";
 import { NavegacionSecciones } from "./navegacion-secciones";
-import { SelectorPeriodo } from "./selector-periodo";
+import { TourBienvenida } from "./tour-bienvenida";
 import { BarraCarga } from "@/components/marca/barra-carga";
 
 /**
- * Cabecera del tablero: cliente, distintivo demo, filtro y periodo comparado, y pestañas de
- * sección. Cada página la renderiza (un layout no recibe searchParams) con el mismo tablero
- * cacheado por (slug, preset).
+ * Cabecera del tablero: cliente, distintivo demo, periodo, selector y pestañas de sección.
+ * Vive en el layout de /clientes/[slug] y persiste al cambiar de sección; la parte que depende
+ * del periodo (BarraPeriodo) la resuelve el cliente a partir de la URL. No depende de ninguna
+ * sección ni calcula el tablero.
  */
 export function CabeceraTablero({
-  tablero,
+  cliente,
+  esDemo,
+  momento,
   secciones,
   esAgencia,
-  preset = PRESET_POR_DEFECTO,
-  mostrarPeriodo = true,
+  tourPendiente = false,
+  esCliente = false,
 }: {
-  tablero: TableroCliente;
+  cliente: { nombre: string; slug: string; logoVersion: string | null };
+  esDemo: boolean;
+  /** Instante (ISO) con el que el servidor resuelve el periodo. */
+  momento: string;
   /** Secciones que el usuario puede ver. */
   secciones: readonly SeccionTablero[];
   esAgencia: boolean;
-  /** Preset activo (viene de `?periodo=`). */
-  preset?: PresetPeriodo;
-  /** false en Conexiones, que no depende del periodo: sin selector ni rango. */
-  mostrarPeriodo?: boolean;
+  /** El cliente aún no ha visto el tour de bienvenida: se abre solo en el Resumen. */
+  tourPendiente?: boolean;
+  /** El usuario es cliente: su tour se marca como visto al cerrarlo. */
+  esCliente?: boolean;
 }) {
-  const { cliente, periodo, esDemo } = tablero;
   return (
     <header className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -49,32 +50,45 @@ export function CabeceraTablero({
             Clientes
           </Link>
         ) : null}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <LogoCliente
-            nombre={cliente.nombre}
-            slug={cliente.slug}
-            logoVersion={cliente.logoVersion}
-            tamano="md"
-          />
-          <h1 className="text-2xl font-semibold tracking-tight">{cliente.nombre}</h1>
-          {esDemo ? <DistintivoDemo /> : null}
-        </div>
-        {mostrarPeriodo ? (
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <p className="text-sm text-muted-foreground">
-              Periodo: {formatearRango(periodo.desde, periodo.hasta)} · comparado con{" "}
-              {formatearRango(periodo.anteriorDesde, periodo.anteriorHasta)}
-            </p>
-            <SelectorPeriodo preset={preset} />
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <LogoCliente
+              nombre={cliente.nombre}
+              slug={cliente.slug}
+              logoVersion={cliente.logoVersion}
+              tamano="md"
+            />
+            <h1 className="text-2xl font-semibold tracking-tight">{cliente.nombre}</h1>
+            {esDemo ? <DistintivoDemo /> : null}
           </div>
-        ) : null}
+          <TourBienvenida
+            slug={cliente.slug}
+            nombreCliente={cliente.nombre}
+            pendiente={tourPendiente}
+            marcar={esCliente}
+          />
+        </div>
       </div>
-      <NavegacionSecciones
-        slug={cliente.slug}
-        secciones={secciones}
-        mostrarConexiones={esAgencia}
-        preset={preset}
-      />
+      {/* useSearchParams exige su propio Suspense; el fallback ya pinta las pestañas. */}
+      <Suspense
+        fallback={
+          <>
+            <Skeleton className="h-8 w-full max-w-md" />
+            <NavegacionSecciones
+              slug={cliente.slug}
+              secciones={secciones}
+              mostrarConexiones={esAgencia}
+            />
+          </>
+        }
+      >
+        <BarraPeriodo
+          slug={cliente.slug}
+          secciones={secciones}
+          esAgencia={esAgencia}
+          momento={momento}
+        />
+      </Suspense>
     </header>
   );
 }

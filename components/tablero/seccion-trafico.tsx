@@ -6,9 +6,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { PRESET_POR_DEFECTO, type PresetPeriodo, type TableroCliente } from "@/lib/contracts";
+import type { TableroCliente } from "@/lib/contracts";
 import { Barras } from "./barras";
 import { formatearDuracion, formatearEntero, formatearPorcentaje } from "./formato";
+import { EmbudoEcommerce } from "./embudo-ecommerce";
 import { GraficosEvolucion } from "./graficos-evolucion";
 import { EncabezadoSeccion, Panel, SeccionSinConectar, SinDatos } from "./seccion";
 import { RejillaKpis } from "./tarjeta-kpi";
@@ -17,12 +18,9 @@ import { RejillaKpis } from "./tarjeta-kpi";
 export function SeccionTrafico({
   tablero,
   puedeConectar = true,
-  preset = PRESET_POR_DEFECTO,
 }: {
   tablero: TableroCliente;
   puedeConectar?: boolean;
-  /** Periodo elegido: las páginas más visitadas solo existen para los últimos 28 días. */
-  preset?: PresetPeriodo;
 }) {
   const { trafico, periodo, actualizacion } = tablero;
   if (!trafico)
@@ -56,6 +54,7 @@ export function SeccionTrafico({
           k.ingresos,
         ]}
       />
+      <EmbudoEcommerce kpis={k} moneda={trafico.moneda} />
       <GraficosEvolucion
         series={trafico.evolucion}
         mesParcial={periodo.mesParcial}
@@ -89,9 +88,11 @@ export function SeccionTrafico({
           {trafico.paginas.length === 0 ? (
             <SinDatos
               texto={
-                preset === PRESET_POR_DEFECTO
-                  ? undefined
-                  : "Las páginas más visitadas solo están disponibles para los últimos 28 días."
+                periodo.personalizado
+                  ? "Las páginas más visitadas solo están disponibles para los últimos 28 días; elige ese periodo para verlas."
+                  : periodo.preset && periodo.preset !== "28d"
+                    ? "Las páginas más visitadas solo están disponibles para los últimos 28 días."
+                    : undefined
               }
             />
           ) : (

@@ -307,3 +307,145 @@
     animation: none;
   }
 }
+
+/* Transición entre secciones del tablero (components/tablero/transicion-seccion.tsx): solo el
+   contenido desliza; la cabecera y las pestañas no se animan. */
+@keyframes seccion-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes seccion-deslizar {
+  from {
+    translate: var(--desplazamiento);
+  }
+  to {
+    translate: 0;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(.nav-forward) {
+  --desplazamiento: -48px;
+  animation:
+    150ms ease-in both seccion-fade reverse,
+    300ms ease-in-out both seccion-deslizar reverse;
+}
+
+::view-transition-new(.nav-forward) {
+  --desplazamiento: 48px;
+  animation:
+    210ms ease-out 100ms both seccion-fade,
+    300ms ease-in-out both seccion-deslizar;
+}
+
+::view-transition-old(.nav-back) {
+  --desplazamiento: 48px;
+  animation:
+    150ms ease-in both seccion-fade reverse,
+    300ms ease-in-out both seccion-deslizar reverse;
+}
+
+::view-transition-new(.nav-back) {
+  --desplazamiento: -48px;
+  animation:
+    210ms ease-out 100ms both seccion-fade,
+    300ms ease-in-out both seccion-deslizar;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
+  }
+}
+
+/* Tour de bienvenida (driver.js): popover con los tokens del tema, claro y oscuro. */
+.driver-popover.tour-metricflow {
+  max-width: min(22rem, calc(100vw - 1.5rem));
+  min-width: 0;
+  border-radius: var(--radius-lg, 0.75rem);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow:
+    0 0 0 1px color-mix(in oklch, var(--foreground) 10%, transparent),
+    0 8px 24px rgb(0 0 0 / 0.18);
+  font-family: inherit;
+}
+
+.tour-metricflow .driver-popover-description {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--popover-foreground);
+}
+
+.tour-metricflow .driver-popover-progress-text {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
+.tour-metricflow .driver-popover-footer button {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  color: var(--foreground);
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8125rem;
+  text-shadow: none;
+}
+
+.tour-metricflow .driver-popover-footer button:hover {
+  background: var(--muted);
+}
+
+.tour-metricflow .driver-popover-footer .driver-popover-next-btn {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.tour-metricflow .driver-popover-footer .driver-popover-next-btn:hover {
+  background: color-mix(in oklch, var(--primary) 85%, var(--foreground));
+}
+
+.tour-metricflow .driver-popover-close-btn {
+  color: var(--muted-foreground);
+}
+
+.tour-metricflow .driver-popover-close-btn:hover {
+  color: var(--foreground);
+}
+
+.tour-metricflow .driver-popover-arrow-side-top.driver-popover-arrow {
+  border-top-color: var(--popover);
+}
+.tour-metricflow .driver-popover-arrow-side-bottom.driver-popover-arrow {
+  border-bottom-color: var(--popover);
+}
+.tour-metricflow .driver-popover-arrow-side-left.driver-popover-arrow {
+  border-left-color: var(--popover);
+}
+.tour-metricflow .driver-popover-arrow-side-right.driver-popover-arrow {
+  border-right-color: var(--popover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .driver-popover.tour-metricflow {
+    transition: none;
+  }
+}

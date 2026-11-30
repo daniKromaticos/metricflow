@@ -40,6 +40,19 @@ export const Ga4Metricas = z.object({
    */
   ingresos: z.number().finite(),
   /**
+   * Embudo de ecommerce: NÚMERO DE EVENTOS (eventCount) de cada evento estándar de GA4 en la
+   * fila. Sumables. Si la propiedad no envía el evento, valen 0 (p. ej. Beco no envía
+   * view_item ni add_to_wishlist a 2026-11-30). Las compras son `transacciones`.
+   */
+  /** Vistas de producto: eventos view_item. */
+  vistasProducto: entero,
+  /** Agregados al carrito: eventos add_to_cart. */
+  agregadosCarrito: entero,
+  /** Agregados a favoritos: eventos add_to_wishlist. */
+  agregadosFavoritos: entero,
+  /** Inicios de checkout: eventos begin_checkout. */
+  iniciosCheckout: entero,
+  /**
    * Tiempo de interacción total en segundos (userEngagementDuration). Sumable.
    * Tiempo medio por sesión = tiempoInteraccionSeg / sesiones (lo calcula lib/rules).
    */

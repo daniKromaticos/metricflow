@@ -84,8 +84,17 @@ describe("secciones del tablero (render en servidor con la fixture)", () => {
       trafico: { ...tableroEjemplo.trafico!, paginas: [] },
     };
     const aviso = "Las páginas más visitadas solo están disponibles para los últimos 28 días.";
-    expect(html(<SeccionTrafico tablero={sinPaginas} preset="7d" />)).toContain(aviso);
-    expect(html(<SeccionTrafico tablero={sinPaginas} preset="28d" />)).not.toContain(aviso);
+    const con = (periodo: Partial<TableroCliente["periodo"]>) =>
+      html(
+        <SeccionTrafico
+          tablero={{ ...sinPaginas, periodo: { ...sinPaginas.periodo, ...periodo } }}
+        />,
+      );
+    expect(con({ preset: "7d" })).toContain(aviso);
+    expect(con({ preset: "28d" })).not.toContain(aviso);
+    expect(con({ preset: undefined, personalizado: true })).toContain(
+      "elige ese periodo para verlas.",
+    );
   });
 
   it("Google, Tráfico, Tendencias y GEO renderizan con datos", () => {
@@ -162,5 +171,60 @@ describe("permisos en las secciones", () => {
     );
     expect(salida).toContain("Sin conectar");
     expect(salida).not.toContain("Conexiones");
+  });
+});
+
+describe("indicadores de ecommerce", () => {
+  it("Resumen pinta el grupo Ecommerce con sus KPIs", () => {
+    const salida = html(<SeccionResumen tablero={tableroEjemplo} />);
+    expect(salida).toContain("Ecommerce (GA4)");
+    expect(salida).toContain("Vistas de producto");
+    expect(salida).toContain("Agregados a favoritos");
+    expect(salida).toContain("Tasa de conversión");
+    // Tráfico y ecommerce comparten fuente: se muestra una sola vez.
+    expect(salida.match(/Google Analytics: /g)?.length).toBe(1);
+  });
+
+  it("Tráfico pinta el embudo, con la nota en el paso con 0", () => {
+    const salida = html(<SeccionTrafico tablero={tableroEjemplo} />);
+    expect(salida).toContain("Embudo de ecommerce");
+    for (const etiqueta of [
+      "Vistas de producto",
+      "Agregados al carrito",
+      "Inicios de checkout",
+      "Compras",
+    ]) {
+      expect(salida).toContain(etiqueta);
+    }
+    expect(salida).toMatch(/6,9\s?%\sdel paso anterior/); // 2140 / 31200
+    // Favoritos está en 0: lleva la nota; el resto no.
+    expect(salida.match(/GA4 no está recibiendo este evento/g)?.length).toBe(1);
+  });
+
+  it("Tráfico muestra la nota en un paso del embudo con 0 y omite los KPIs ausentes", () => {
+    const base = tableroEjemplo.trafico!;
+    const { vistasProducto: _v, agregadosFavoritos: _f, tasaConversion: _t, ...resto } = base.kpis;
+    void _v;
+    void _f;
+    void _t;
+    const sinVistas = html(
+      <SeccionTrafico
+        tablero={{
+          ...tableroEjemplo,
+          trafico: {
+            ...base,
+            // Simula un tablero de un productor previo, sin esos KPIs (la UI no debe romper).
+            kpis: {
+              ...resto,
+              agregadosCarrito: { ...base.kpis.agregadosCarrito, valor: 0 },
+            } as typeof base.kpis,
+          },
+        }}
+      />,
+    );
+    expect(sinVistas).not.toContain("Vistas de producto");
+    expect(sinVistas).not.toContain("Agregados a favoritos");
+    expect(sinVistas).not.toContain("Tasa de conversión");
+    expect(sinVistas).toContain("GA4 no está recibiendo este evento");
   });
 });

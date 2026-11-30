@@ -109,6 +109,8 @@ export const usuarios = pgTable(
     activo: boolean("activo").notNull().default(true),
     // Email del admin que lo invitó (auditoría).
     invitadoPor: text("invitado_por"),
+    // Cuándo vio (o cerró) el tour de bienvenida. NULL = aún no: al cliente se le muestra.
+    tourVistoEn: timestamp("tour_visto_en", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -448,6 +450,12 @@ export const ga4Daily = pgTable(
     revenue: numeric("revenue", { precision: 14, scale: 2, mode: "number" }).notNull(),
     // Tiempo de interacción total en segundos (userEngagementDuration). Sumable.
     engagementSeconds: doublePrecision("engagement_seconds").notNull().default(0),
+    // Embudo de ecommerce: número de eventos view_item, add_to_cart, add_to_wishlist y
+    // begin_checkout (ver lib/contracts/ga4.ts). Sumables.
+    itemViews: integer("item_views").notNull().default(0),
+    addToCarts: integer("add_to_carts").notNull().default(0),
+    addToWishlists: integer("add_to_wishlists").notNull().default(0),
+    beginCheckouts: integer("begin_checkouts").notNull().default(0),
     // Moneda de la propiedad al sincronizar (ISO 4217).
     currency: text("currency").notNull(),
     syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
@@ -459,5 +467,9 @@ export const ga4Daily = pgTable(
       sql`${t.sessions} >= 0 AND ${t.activeUsers} >= 0 AND ${t.newUsers} >= 0 AND ${t.engagedSessions} >= 0 AND ${t.keyEvents} >= 0 AND ${t.transactions} >= 0 AND ${t.engagementSeconds} >= 0`,
     ),
     check("ga4_daily_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check(
+      "ga4_daily_embudo_no_negativos",
+      sql`${t.itemViews} >= 0 AND ${t.addToCarts} >= 0 AND ${t.addToWishlists} >= 0 AND ${t.beginCheckouts} >= 0`,
+    ),
   ],
 ).enableRLS();

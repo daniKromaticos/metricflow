@@ -2,7 +2,9 @@ import type { Ga4FilaDiaria, Ga4Snapshot, PeriodoComparado, TableroCliente } fro
 import {
   crearKpi,
   dividir,
-  estimarNoSumable,
+  marcarSinDato,
+  conAproximado,
+  estimarNoSumableDetalle,
   kpisSiHayDatos,
   porDescYTexto,
   serieMensual,
@@ -42,16 +44,31 @@ export function usuariosEnRango(
   hasta: string,
   soloOrganico = false,
 ): number {
+  return usuariosEnRangoDetalle(ga4, desde, hasta, soloOrganico).valor;
+}
+
+/** Como `usuariosEnRango`, e indica si el valor es exacto (true) o estimado (false). */
+export function usuariosEnRangoDetalle(
+  ga4: Ga4Snapshot,
+  desde: string,
+  hasta: string,
+  soloOrganico = false,
+): { valor: number; exacto: boolean } {
   const exacto = ga4.usuariosPorRango?.find((r) => r.desde === desde && r.hasta === hasta);
-  if (exacto) return soloOrganico ? exacto.usuariosOrganicos : exacto.usuariosActivos;
+  if (exacto) {
+    return {
+      valor: soloOrganico ? exacto.usuariosOrganicos : exacto.usuariosActivos,
+      exacto: true,
+    };
+  }
   const filas = filasEnRango(ga4, desde, hasta, soloOrganico);
   if (!soloOrganico && desde === ga4.desde && hasta === ga4.hasta) {
-    return ga4.usuariosActivosTotales;
+    return { valor: ga4.usuariosActivosTotales, exacto: true };
   }
   const cota = suma(filas.map((f) => f.usuariosActivos));
   const sesiones = (d: string, h: string) =>
     suma(filasEnRango(ga4, d, h, soloOrganico).map((f) => f.sesiones));
-  return estimarNoSumable(
+  return estimarNoSumableDetalle(
     desde,
     hasta,
     (ga4.usuariosPorRango ?? []).map((r) => ({
@@ -92,6 +109,8 @@ export function mesesCubiertos(ga4: Ga4Snapshot, meses: readonly string[]): stri
 /** Totales de GA4 en un rango (usuarios según `usuariosEnRango`). */
 export function totalesGa4(ga4: Ga4Snapshot, desde: string, hasta: string) {
   const filas = filasEnRango(ga4, desde, hasta);
+  const usuarios = usuariosEnRangoDetalle(ga4, desde, hasta);
+  const usuariosOrganicos = usuariosEnRangoDetalle(ga4, desde, hasta, true);
   const organicas = filas.filter((f) => f.canal === CANAL_ORGANICO);
   const sesiones = suma(filas.map((f) => f.sesiones));
   return {
@@ -105,8 +124,17 @@ export function totalesGa4(ga4: Ga4Snapshot, desde: string, hasta: string) {
     tiempoMedio: dividir(suma(filas.map((f) => f.tiempoInteraccionSeg)), sesiones),
     conversiones: suma(filas.map((f) => f.eventosClave)),
     ingresos: suma(filas.map((f) => f.ingresos)),
-    usuarios: usuariosEnRango(ga4, desde, hasta),
-    usuariosOrganicos: usuariosEnRango(ga4, desde, hasta, true),
+    vistasProducto: suma(filas.map((f) => f.vistasProducto)),
+    agregadosCarrito: suma(filas.map((f) => f.agregadosCarrito)),
+    agregadosFavoritos: suma(filas.map((f) => f.agregadosFavoritos)),
+    iniciosCheckout: suma(filas.map((f) => f.iniciosCheckout)),
+    /** Compras completadas = Σ transacciones. */
+    compras: suma(filas.map((f) => f.transacciones)),
+    usuarios: usuarios.valor,
+    usuariosOrganicos: usuariosOrganicos.valor,
+    /** false si el valor de usuarios salió de una estimación y no de un total exacto. */
+    usuariosExacto: usuarios.exacto,
+    usuariosOrganicosExacto: usuariosOrganicos.exacto,
   };
 }
 
@@ -137,8 +165,18 @@ export function construirTrafico(
 ): SeccionTraficoCalculada {
   const a = totalesGa4(ga4, periodo.desde, periodo.hasta);
   const p = totalesGa4(ga4, periodo.anteriorDesde, periodo.anteriorHasta);
-  const prev = (k: Exclude<keyof typeof a, "hayDatos" | "cubierto">): number | null =>
-    p.hayDatos && p.cubierto ? p[k] : null;
+  /** Tasa de conversión = compras / sesiones; null (sin dato) si no hay sesiones. */
+  const tasa = (t: typeof a): number | null => (t.sesiones > 0 ? t.compras / t.sesiones : null);
+  const tasaActual = tasa(a);
+  const tasaPrev = p.hayDatos && p.cubierto ? tasa(p) : null;
+  const kpiTasa = crearKpi("Tasa de conversión", tasaActual ?? 0, tasaPrev, "porcentaje");
+  const hayPrev = p.hayDatos && p.cubierto;
+  const prev = (
+    k: Exclude<
+      keyof typeof a,
+      "hayDatos" | "cubierto" | "usuariosExacto" | "usuariosOrganicosExacto"
+    >,
+  ): number | null => (hayPrev ? p[k] : null);
 
   const cubiertos = mesesCubiertos(ga4, meses);
   const filas = filasEnRango(ga4, periodo.desde, periodo.hasta);
@@ -176,7 +214,10 @@ export function construirTrafico(
   return {
     moneda: ga4.moneda,
     kpis: kpisSiHayDatos(a.hayDatos, {
-      usuarios: crearKpi("Usuarios", a.usuarios, prev("usuarios"), "entero"),
+      usuarios: conAproximado(
+        crearKpi("Usuarios", a.usuarios, prev("usuarios"), "entero"),
+        !a.usuariosExacto || (hayPrev && !p.usuariosExacto),
+      ),
       sesiones: crearKpi("Sesiones", a.sesiones, prev("sesiones"), "entero"),
       usuariosNuevos: crearKpi(
         "Usuarios nuevos",
@@ -198,6 +239,32 @@ export function construirTrafico(
       ),
       conversiones: crearKpi("Conversiones", a.conversiones, prev("conversiones"), "decimal"),
       ingresos: crearKpi("Ingresos", a.ingresos, prev("ingresos"), "moneda"),
+      vistasProducto: crearKpi(
+        "Vistas de producto",
+        a.vistasProducto,
+        prev("vistasProducto"),
+        "entero",
+      ),
+      agregadosCarrito: crearKpi(
+        "Agregados al carrito",
+        a.agregadosCarrito,
+        prev("agregadosCarrito"),
+        "entero",
+      ),
+      agregadosFavoritos: crearKpi(
+        "Agregados a favoritos",
+        a.agregadosFavoritos,
+        prev("agregadosFavoritos"),
+        "entero",
+      ),
+      iniciosCheckout: crearKpi(
+        "Inicios de checkout",
+        a.iniciosCheckout,
+        prev("iniciosCheckout"),
+        "entero",
+      ),
+      compras: crearKpi("Compras", a.compras, prev("compras"), "entero"),
+      tasaConversion: tasaActual === null ? marcarSinDato(kpiTasa) : kpiTasa,
     }),
     evolucion: [
       ...evolucionSesiones(ga4, meses),

@@ -114,16 +114,16 @@ function diaUtc(fecha: string): number {
  *    antes). Estimado = valor × sumable(rango) / sumable(base), acotado por `cota`.
  * 3. Sin solape (o base sin métrica sumable): `respaldo()`.
  */
-export function estimarNoSumable(
+export function estimarNoSumableDetalle(
   desde: string,
   hasta: string,
   entradas: readonly { desde: string; hasta: string; valor: number }[],
   sumable: (desde: string, hasta: string) => number,
   cota: number,
   respaldo: () => number,
-): number {
+): { valor: number; exacto: boolean } {
   const exacto = entradas.find((e) => e.desde === desde && e.hasta === hasta);
-  if (exacto) return exacto.valor;
+  if (exacto) return { valor: exacto.valor, exacto: true };
   const d0 = diaUtc(desde);
   const d1 = diaUtc(hasta);
   let mejor: { e: (typeof entradas)[number]; score: number } | null = null;
@@ -138,10 +138,30 @@ export function estimarNoSumable(
       mejor = { e, score };
     }
   }
-  if (!mejor) return respaldo();
+  if (!mejor) return { valor: respaldo(), exacto: false };
   const base = sumable(mejor.e.desde, mejor.e.hasta);
-  if (base <= 0) return respaldo();
-  return Math.min(Math.round((mejor.e.valor * sumable(desde, hasta)) / base), cota);
+  if (base <= 0) return { valor: respaldo(), exacto: false };
+  return {
+    valor: Math.min(Math.round((mejor.e.valor * sumable(desde, hasta)) / base), cota),
+    exacto: false,
+  };
+}
+
+/** Como `estimarNoSumableDetalle`, solo el valor. */
+export function estimarNoSumable(
+  desde: string,
+  hasta: string,
+  entradas: readonly { desde: string; hasta: string; valor: number }[],
+  sumable: (desde: string, hasta: string) => number,
+  cota: number,
+  respaldo: () => number,
+): number {
+  return estimarNoSumableDetalle(desde, hasta, entradas, sumable, cota, respaldo).valor;
+}
+
+/** Marca el KPI como aproximado solo si `aproximado` es true (si no, no añade la clave). */
+export function conAproximado(kpi: Kpi, aproximado: boolean): Kpi {
+  return aproximado ? { ...kpi, aproximado: true } : kpi;
 }
 
 /**
