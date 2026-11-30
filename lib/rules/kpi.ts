@@ -143,3 +143,25 @@ export function estimarNoSumable(
   if (base <= 0) return respaldo();
   return Math.min(Math.round((mejor.e.valor * sumable(desde, hasta)) / base), cota);
 }
+
+/**
+ * Marca un KPI como "sin dato": el periodo actual no tiene datos de la fuente (sync retrasada,
+ * fuente caída). El valor 0 no es una medición: evita que parezca una caída del 100 %. Sin
+ * anterior ni variación; la UI pinta "—" y las reglas dan sin-datos.
+ */
+export function marcarSinDato(kpi: Kpi): Kpi {
+  return { ...kpi, anterior: null, variacion: null, sinDato: true };
+}
+
+/** `kpi` tal cual si hay datos en el periodo actual; si no, sin dato. */
+export function kpiSiHayDatos(hayDatos: boolean, kpi: Kpi): Kpi {
+  return hayDatos ? kpi : marcarSinDato(kpi);
+}
+
+/** Aplica `kpiSiHayDatos` a todos los KPI de un conjunto. */
+export function kpisSiHayDatos<T extends Record<string, Kpi>>(hayDatos: boolean, kpis: T): T {
+  if (hayDatos) return kpis;
+  return Object.fromEntries(
+    Object.entries(kpis).map(([clave, kpi]) => [clave, marcarSinDato(kpi)]),
+  ) as T;
+}

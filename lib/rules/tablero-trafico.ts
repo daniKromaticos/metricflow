@@ -1,5 +1,13 @@
 import type { Ga4FilaDiaria, Ga4Snapshot, PeriodoComparado, TableroCliente } from "@/lib/contracts";
-import { crearKpi, dividir, estimarNoSumable, porDescYTexto, serieMensual, suma } from "./kpi";
+import {
+  crearKpi,
+  dividir,
+  estimarNoSumable,
+  kpisSiHayDatos,
+  porDescYTexto,
+  serieMensual,
+  suma,
+} from "./kpi";
 import { enRango } from "./periodos";
 
 export type SeccionTraficoCalculada = NonNullable<TableroCliente["trafico"]>;
@@ -157,7 +165,7 @@ export function construirTrafico(
 
   return {
     moneda: ga4.moneda,
-    kpis: {
+    kpis: kpisSiHayDatos(a.hayDatos, {
       usuarios: crearKpi("Usuarios", a.usuarios, prev("usuarios"), "entero"),
       sesiones: crearKpi("Sesiones", a.sesiones, prev("sesiones"), "entero"),
       usuariosNuevos: crearKpi(
@@ -180,7 +188,7 @@ export function construirTrafico(
       ),
       conversiones: crearKpi("Conversiones", a.conversiones, prev("conversiones"), "decimal"),
       ingresos: crearKpi("Ingresos", a.ingresos, prev("ingresos"), "moneda"),
-    },
+    }),
     evolucion: [
       ...evolucionSesiones(ga4, meses),
       serieMensual("conversiones", "Conversiones", "decimal", cubiertos, ga4.filas, (m) =>
