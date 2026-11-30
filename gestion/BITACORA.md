@@ -41,3 +41,5 @@ Formato: `AAAA-MM-DD · T-xx · agente · qué se hizo`
 - 2026-11-30 · T-65, T-66, T-67 · orquestador · Rama feat/tabla-campanas, commit a7d7781, PR #20 a dev (https://github.com/daniKromaticos/metricflow/pull/20), apilado sobre #19 (mergear antes). Gate verde, 850 tests.
 - 2026-11-30 · T-75, T-76, T-77, T-78 · orquestador · Vista cliente solo Resumen, presets de periodo, KPI en 0 ocultos, migración 0010; gate verde (~925 tests); revisión: concurrencia Meta, cabecera 404.
 - 2026-11-30 · T-75, T-76, T-77, T-78 · orquestador · Rama feat/vista-cliente subida (commits 9f60beb y 31458be), sin PR; apilada sobre feat/tabla-campanas (#20).
+- 2026-11-30 · T-75..T-78 · orquestador · PR #22 (feat/vista-cliente: 9f60beb, 31458be) a dev.
+- 2026-11-30 · T-80..T-90 · orquestador · PR #23 (feat/indicadores-ga4: bd5dd2d, a4da5d9) a dev, apilado sobre #22. Gate verde, 1015 tests.
