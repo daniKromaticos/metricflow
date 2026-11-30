@@ -30,8 +30,6 @@ export const AYUDA_KPIS: Record<string, Record<string, string>> = {
     compras: "Pedidos completados en la web.",
     ingresos:
       "Facturación de las compras registradas en Google Analytics (ya descuenta los reembolsos).",
-    tasaConversion:
-      "Porcentaje de visitas que terminaron en compra (compras divididas entre sesiones).",
   },
   seo: {
     clicsOrganicos: "Clics desde los resultados de Google hacia la web (Search Console).",

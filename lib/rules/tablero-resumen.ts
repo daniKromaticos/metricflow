@@ -133,7 +133,6 @@ export function grupoEcommerce(
         iniciosCheckout: kpiVacio("Inicios de checkout", "entero"),
         compras: kpiVacio("Compras", "entero"),
         ingresos: kpiVacio("Ingresos", "moneda"),
-        tasaConversion: kpiVacio("Tasa de conversión", "porcentaje"),
       }),
     };
   }
@@ -146,7 +145,6 @@ export function grupoEcommerce(
     iniciosCheckout: k.iniciosCheckout,
     compras: k.compras,
     ingresos: k.ingresos,
-    tasaConversion: k.tasaConversion,
   });
   return {
     clave: "ecommerce",

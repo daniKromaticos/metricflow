@@ -180,7 +180,7 @@ describe("indicadores de ecommerce", () => {
     expect(salida).toContain("Ecommerce (GA4)");
     expect(salida).toContain("Vistas de producto");
     expect(salida).toContain("Agregados a favoritos");
-    expect(salida).toContain("Tasa de conversión");
+    expect(salida).not.toContain("Tasa de conversión");
     // Tráfico y ecommerce comparten fuente: se muestra una sola vez.
     expect(salida.match(/Google Analytics: /g)?.length).toBe(1);
   });
