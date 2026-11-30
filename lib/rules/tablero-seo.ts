@@ -2,6 +2,7 @@ import type { GscFila, GscSnapshot, PalabraClave, PeriodoComparado } from "@/lib
 import type { TableroCliente } from "@/lib/contracts";
 import {
   crearKpi,
+  kpisSiHayDatos,
   ctr,
   posicionPonderada,
   porClicsImpresiones,
@@ -162,7 +163,7 @@ export function construirSeo(
     .sort(porClicsImpresiones((d) => d.dispositivo));
 
   return {
-    kpis: {
+    kpis: kpisSiHayDatos(actual.hayDatos, {
       clics: crearKpi("Clics", actual.clics, hayPrevio ? previo.clics : null, "entero"),
       impresiones: crearKpi(
         "Impresiones",
@@ -178,7 +179,7 @@ export function construirSeo(
         "posicion",
         true,
       ),
-    },
+    }),
     evolucion: evolucionGsc(gsc, meses),
     palabrasClave: construirPalabras(actuales, anteriores, gsc.filas, meses),
     paginas,

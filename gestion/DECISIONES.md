@@ -155,3 +155,17 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Decisión:** "hoy" y "ayer" se calculan en una zona horaria fija de la agencia (America/Caracas), no en UTC ni por cliente ni por fuente.
 **Por qué:** el periodo debe ser el mismo en la sync de GA4, la de Meta (totales exactos guardados) y el tablero; una sola zona evita mezclar periodos en el resumen.
 **Descartado:** zona por cliente (migración + contrato, más complejidad sin clientes fuera de la zona hoy) y zona de cada fuente (el resumen mezclaría periodos). Si llega un cliente en otra zona, pasar a zona por cliente.
+
+## 2026-11-29 · Las reglas se evalúan sobre el tablero ya calculado
+**Decisión:** `calcularMetricas` parte del `TableroCliente` completo (antes del recorte por permisos), no de los snapshots. Cada métrica tiene un id estable `<fuente>.<nombre>` con valor, anterior, variación y diferencia. Derivadas: `ga4.tasaConversion`, `ga4.proporcionOrganica`, `metaAds.frecuencia`.
+**Por qué:** las cifras de alertas y del reporte coinciden siempre con las del tablero, sin un segundo cálculo.
+**Descartado:** métricas desde los snapshots, porque duplicaría la lógica de periodos y agregación.
+
+## 2026-11-29 · Resultado de regla con cuatro estados y umbrales por cliente tolerantes
+**Decisión:** `RuleResult` tiene estado disparada/ok/sin-datos/desactivada, severidad info/aviso/critico, mensaje determinístico en es-ES y evidencia con las cifras exactas. Los umbrales tienen valores por defecto en el catálogo; las sobrescrituras de `client_rule_settings` se validan primero como conjunto y, si falla, clave por clave; las inválidas se ignoran sin romper la evaluación. Umbrales inclusivos salvo ROAS (`<` estricto: 1 es equilibrio). `metaAds.gasto-sin-compras` solo dispara si el periodo anterior tuvo compras (evita ruido en cuentas de leads).
+**Por qué:** el reporte IA (T-41) solo podrá citar `ruleId` y cifras de evidencia; una fila mal guardada no debe tumbar el tablero.
+
+## 2026-11-29 · KPI sin datos cuando el periodo actual no tiene filas
+**Decisión:** si una fuente no tiene filas en el periodo actual (GA4 o Meta), totales diarios (GSC) u observaciones (GEO), sus KPI llevan `sinDato` y la UI muestra «—» en vez de 0.
+**Por qué:** una sync retrasada producía «caídas del 100 %» falsas en reglas y tablero. Contrapartida: una cuenta de Meta pausada todo el periodo también sale «—».
+**Descartado:** tratar 0 como dato real.

@@ -5,7 +5,7 @@ import {
   type PeriodoComparado,
   type TableroCliente,
 } from "@/lib/contracts";
-import { crearKpi, dividir, porDescYTexto, serieMensual, suma } from "./kpi";
+import { crearKpi, dividir, kpisSiHayDatos, porDescYTexto, serieMensual, suma } from "./kpi";
 import { enRango } from "./periodos";
 
 export type SeccionGeoCalculada = NonNullable<TableroCliente["geo"]>;
@@ -147,7 +147,7 @@ export function construirGeo(
   return {
     marca: geo.marcaCliente,
     motores: motoresOrdenados(a.obs.map((o) => o.motor)),
-    kpis: {
+    kpis: kpisSiHayDatos(a.hayDatos, {
       menciones: crearKpi("Menciones", a.menciones, prev("menciones"), "entero"),
       comoFuente: crearKpi("Citada como fuente", a.comoFuente, prev("comoFuente"), "entero"),
       consultasConMarca: crearKpi(
@@ -157,7 +157,7 @@ export function construirGeo(
         "entero",
       ),
       cuotaDeVoz: crearKpi("Cuota de voz", a.cuotaDeVoz, prev("cuotaDeVoz"), "porcentaje"),
-    },
+    }),
     porMotor,
     competidores,
     consultas,

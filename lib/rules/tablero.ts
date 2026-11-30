@@ -6,7 +6,7 @@ import {
   type GscSnapshot,
   type TrendsSnapshot,
 } from "@/lib/contracts";
-import { crearKpi, kpiVacio } from "./kpi";
+import { crearKpi, kpiSiHayDatos, kpisSiHayDatos, kpiVacio } from "./kpi";
 import { calcularPeriodo, ultimosMeses } from "./periodos";
 import { construirAnuncios } from "./tablero-anuncios";
 import { construirGeo, evolucionVisibilidad, indicadoresGeo } from "./tablero-geo";
@@ -63,38 +63,37 @@ export function construirTablero(entrada: EntradaTablero): TableroCliente {
     const a = totalesGsc(gsc, periodo.desde, periodo.hasta);
     const p = totalesGsc(gsc, periodo.anteriorDesde, periodo.anteriorHasta);
     const prev = (k: "clics" | "impresiones" | "ctr" | "posicion") => (p.hayDatos ? p[k] : null);
-    resumen.kpis.clicsOrganicos = crearKpi("Clics orgánicos", a.clics, prev("clics"), "entero");
-    resumen.kpis.impresiones = crearKpi(
-      "Impresiones",
-      a.impresiones,
-      prev("impresiones"),
-      "entero",
-    );
-    resumen.kpis.posicionMedia = crearKpi(
-      "Posición media",
-      a.posicion,
-      prev("posicion"),
-      "posicion",
-      true,
-    );
-    resumen.kpis.ctr = crearKpi("CTR", a.ctr, prev("ctr"), "porcentaje");
+    // Sin datos en el periodo actual: sinDato, no un 0 que parezca una caída del 100 %.
+    const kpis = kpisSiHayDatos(a.hayDatos, {
+      clicsOrganicos: crearKpi("Clics orgánicos", a.clics, prev("clics"), "entero"),
+      impresiones: crearKpi("Impresiones", a.impresiones, prev("impresiones"), "entero"),
+      posicionMedia: crearKpi("Posición media", a.posicion, prev("posicion"), "posicion", true),
+      ctr: crearKpi("CTR", a.ctr, prev("ctr"), "porcentaje"),
+    });
+    Object.assign(resumen.kpis, kpis);
     resumen.evolucion.push(...evolucionGsc(gsc, meses).filter((s) => s.clave !== "posicion"));
   }
 
   if (ga4) {
     const a = totalesGa4(ga4, periodo.desde, periodo.hasta);
     const p = totalesGa4(ga4, periodo.anteriorDesde, periodo.anteriorHasta);
-    resumen.kpis.usuariosOrganicos = crearKpi(
-      "Usuarios orgánicos",
-      a.usuariosOrganicos,
-      p.hayDatos && p.cubierto ? p.usuariosOrganicos : null,
-      "entero",
-    );
-    resumen.kpis.sesionesOrganicas = crearKpi(
-      "Sesiones orgánicas",
-      a.sesionesOrganicas,
-      p.hayDatos && p.cubierto ? p.sesionesOrganicas : null,
-      "entero",
+    const hayPrev = p.hayDatos && p.cubierto;
+    Object.assign(
+      resumen.kpis,
+      kpisSiHayDatos(a.hayDatos, {
+        usuariosOrganicos: crearKpi(
+          "Usuarios orgánicos",
+          a.usuariosOrganicos,
+          hayPrev ? p.usuariosOrganicos : null,
+          "entero",
+        ),
+        sesionesOrganicas: crearKpi(
+          "Sesiones orgánicas",
+          a.sesionesOrganicas,
+          hayPrev ? p.sesionesOrganicas : null,
+          "entero",
+        ),
+      }),
     );
     resumen.evolucion.push(
       ...evolucionSesiones(ga4, meses).filter((s) => s.clave === "sesionesOrganicas"),
@@ -104,11 +103,9 @@ export function construirTablero(entrada: EntradaTablero): TableroCliente {
   if (geo) {
     const a = indicadoresGeo(geo, periodo.desde, periodo.hasta);
     const p = indicadoresGeo(geo, periodo.anteriorDesde, periodo.anteriorHasta);
-    resumen.kpis.visibilidadIa = crearKpi(
-      "Visibilidad en IA",
-      a.visibilidad,
-      p.hayDatos ? p.visibilidad : null,
-      "porcentaje",
+    resumen.kpis.visibilidadIa = kpiSiHayDatos(
+      a.hayDatos,
+      crearKpi("Visibilidad en IA", a.visibilidad, p.hayDatos ? p.visibilidad : null, "porcentaje"),
     );
     resumen.evolucion.push(evolucionVisibilidad(geo, meses));
   }

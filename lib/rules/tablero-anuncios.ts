@@ -5,7 +5,15 @@ import type {
   PeriodoComparado,
   TableroCliente,
 } from "@/lib/contracts";
-import { crearKpi, dividir, estimarNoSumable, porDescYTexto, serieMensual, suma } from "./kpi";
+import {
+  crearKpi,
+  dividir,
+  estimarNoSumable,
+  kpisSiHayDatos,
+  porDescYTexto,
+  serieMensual,
+  suma,
+} from "./kpi";
 import { enRango } from "./periodos";
 
 export type SeccionAnunciosCalculada = NonNullable<TableroCliente["anuncios"]>;
@@ -89,6 +97,7 @@ function ratios(t: Totales) {
  * Sección "Anuncios" (Meta Ads). KPI anterior null si no hay filas en el periodo anterior o
  * este empieza antes de `meta.desde`. En los ratios, si el divisor del periodo actual o del
  * anterior es 0, el valor es 0 y la variación null (se pasa anterior null para no inventar -100%).
+ * Si el periodo ACTUAL no tiene filas (sync retrasada), todos los KPI van con `sinDato`.
  * Evolución: solo meses con cobertura. Campañas: periodo actual, top 20 por gasto.
  */
 export function construirAnuncios(
@@ -167,7 +176,7 @@ export function construirAnuncios(
 
   return {
     moneda: meta.moneda,
-    kpis: {
+    kpis: kpisSiHayDatos(filasA.length > 0, {
       gasto: crearKpi("Gasto", a.gasto, prev(p.gasto), "moneda"),
       impresiones: crearKpi("Impresiones", a.impresiones, prev(p.impresiones), "entero"),
       alcance: crearKpi("Alcance", alcanceA, prev(alcanceP), "entero"),
@@ -179,7 +188,7 @@ export function construirAnuncios(
       valorCompras: crearKpi("Valor de compras", a.valorCompras, prev(p.valorCompras), "moneda"),
       roas: kpiRatio("ROAS", "roas", "decimal"),
       costePorCompra: kpiRatio("Coste por compra", "costePorCompra", "moneda", true),
-    },
+    }),
     evolucion: [
       mensual("gasto", "Gasto", "moneda", (t) => t.gasto),
       mensual("compras", "Compras", "decimal", (t) => t.compras),
