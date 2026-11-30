@@ -1,9 +1,11 @@
 import type {
+  CampanaAnuncios,
   Kpi,
   MetaAdsFilaDiaria,
   MetaAdsSnapshot,
   PeriodoComparado,
   TableroCliente,
+  TotalesCampanas,
 } from "@/lib/contracts";
 import {
   crearKpi,
@@ -15,6 +17,7 @@ import {
   suma,
 } from "./kpi";
 import { enRango } from "./periodos";
+import { resultadoDeIndicador } from "./resultados-meta";
 
 export type SeccionAnunciosCalculada = NonNullable<TableroCliente["anuncios"]>;
 
@@ -66,6 +69,10 @@ interface Totales {
   clicsEnlace: number;
   compras: number;
   valorCompras: number;
+  clics: number;
+  visitasPerfilInstagram: number;
+  visitasPaginaDestino: number;
+  resultados: number;
 }
 
 function sumar(filas: readonly MetaAdsFilaDiaria[]): Totales {
@@ -75,6 +82,10 @@ function sumar(filas: readonly MetaAdsFilaDiaria[]): Totales {
     clicsEnlace: suma(filas.map((f) => f.clicsEnlace)),
     compras: suma(filas.map((f) => f.compras)),
     valorCompras: suma(filas.map((f) => f.valorCompras)),
+    clics: suma(filas.map((f) => f.clics)),
+    visitasPerfilInstagram: suma(filas.map((f) => f.visitasPerfilInstagram)),
+    visitasPaginaDestino: suma(filas.map((f) => f.visitasPaginaDestino)),
+    resultados: suma(filas.map((f) => f.resultados)),
   };
 }
 
@@ -93,12 +104,132 @@ function ratios(t: Totales) {
   };
 }
 
+const MAX_CAMPANAS = 100;
+
+/** Resultado dominante: tipo no vacío más frecuente (por filas); desempate por más resultados y luego por texto. */
+function resultadoDominante(filas: readonly MetaAdsFilaDiaria[]): CampanaAnuncios["resultado"] {
+  const porTipo = new Map<string, { filas: number; resultados: number }>();
+  for (const f of filas) {
+    if (f.tipoResultado === "") continue;
+    const acc = porTipo.get(f.tipoResultado) ?? { filas: 0, resultados: 0 };
+    acc.filas += 1;
+    acc.resultados += f.resultados;
+    porTipo.set(f.tipoResultado, acc);
+  }
+  const ordenados = [...porTipo].sort(
+    ([ta, a], [tb, b]) =>
+      b.filas - a.filas || b.resultados - a.resultados || (ta < tb ? -1 : ta > tb ? 1 : 0),
+  );
+  const primero = ordenados[0];
+  return primero ? resultadoDeIndicador(primero[0]) : null;
+}
+
+/**
+ * Tabla de campañas (periodo actual) y su fila de totales. Filas: campañas con actividad más las
+ * no archivadas de la cuenta (a cero); orden gasto desc y nombre; máximo 100. El alcance por
+ * campaña solo se usa si el rango coincide exactamente con el periodo (nunca se suman alcances).
+ * Si una campaña cambia de tipo de resultado dentro del periodo, se suman todos sus resultados con
+ * la etiqueta dominante (caso raro, aceptado).
+ */
+function construirTablaCampanas(
+  meta: MetaAdsSnapshot,
+  periodo: PeriodoComparado,
+  filasA: readonly MetaAdsFilaDiaria[],
+): { campanas: CampanaAnuncios[]; totalesCampanas: TotalesCampanas } {
+  const porCampana = new Map<string, MetaAdsFilaDiaria[]>();
+  for (const f of filasA) {
+    const lista = porCampana.get(f.campanaId);
+    if (lista) lista.push(f);
+    else porCampana.set(f.campanaId, [f]);
+  }
+  const infoPorId = new Map(meta.campanas.map((c) => [c.campanaId, c]));
+  for (const c of meta.campanas) {
+    if (c.estado !== "archivada" && !porCampana.has(c.campanaId)) porCampana.set(c.campanaId, []);
+  }
+
+  const filasTabla = [...porCampana].map(([campanaId, filas]) => {
+    const info = infoPorId.get(campanaId);
+    // Nombre y objetivo de la fila más reciente (fecha + campaña es único en el contrato).
+    const reciente = filas.length > 0 ? filas.reduce((x, y) => (y.fecha > x.fecha ? y : x)) : null;
+    const t = sumar(filas);
+    const r = ratios(t);
+    const alcance =
+      meta.alcancePorCampana.find(
+        (x) => x.campanaId === campanaId && x.desde === periodo.desde && x.hasta === periodo.hasta,
+      )?.alcance ?? null;
+    const resultado = resultadoDominante(filas);
+    const campana: CampanaAnuncios = {
+      campanaId,
+      campana: info?.nombre ?? reciente?.campana ?? "",
+      objetivo: reciente?.objetivo ?? "",
+      estado: info?.estado ?? null,
+      presupuesto: info?.presupuesto ?? null,
+      resultado,
+      resultados: t.resultados,
+      costePorResultado: ratio(t.gasto, t.resultados),
+      tasaResultados: resultado ? ratio(t.resultados, t.impresiones) : null,
+      gasto: t.gasto,
+      impresiones: t.impresiones,
+      alcance,
+      clics: t.clics,
+      clicsEnlace: t.clicsEnlace,
+      ctrTodos: ratio(t.clics, t.impresiones),
+      ctr: r.ctr,
+      visitasPerfilInstagram: t.visitasPerfilInstagram,
+      visitasPaginaDestino: t.visitasPaginaDestino,
+      compras: t.compras,
+      valorCompras: t.valorCompras,
+      roas: r.roas,
+      costePorCompra: r.costePorCompra,
+    };
+    return campana;
+  });
+  const ordenadas = filasTabla.sort(
+    porDescYTexto(
+      (c) => c.gasto,
+      (c) => c.campana,
+    ),
+  );
+  const campanas = ordenadas.slice(0, MAX_CAMPANAS);
+
+  // Totales sobre TODAS las campañas del periodo (no solo las mostradas).
+  const total = sumar(filasA);
+  const conResultado = ordenadas.filter((c) => c.resultado !== null);
+  const etiquetas = new Set(conResultado.map((c) => c.resultado!.etiqueta));
+  const unica = etiquetas.size === 1;
+  const mixto = etiquetas.size > 1;
+  const sumaResultados = suma(conResultado.map((c) => c.resultados));
+  const gastoConResultado = suma(conResultado.map((c) => c.gasto));
+  const exacta = meta.alcancePorRango.find(
+    (r) => r.desde === periodo.desde && r.hasta === periodo.hasta,
+  );
+
+  return {
+    campanas,
+    totalesCampanas: {
+      numeroCampanas: ordenadas.length,
+      mixto,
+      resultado: unica ? conResultado[0]!.resultado : null,
+      resultados: unica ? sumaResultados : null,
+      costePorResultado: unica ? ratio(gastoConResultado, sumaResultados) : null,
+      gasto: total.gasto,
+      impresiones: total.impresiones,
+      alcance: exacta?.alcance ?? null,
+      clics: total.clics,
+      clicsEnlace: total.clicsEnlace,
+      ctrTodos: ratio(total.clics, total.impresiones),
+      visitasPerfilInstagram: total.visitasPerfilInstagram,
+      visitasPaginaDestino: total.visitasPaginaDestino,
+    },
+  };
+}
+
 /**
  * Sección "Anuncios" (Meta Ads). KPI anterior null si no hay filas en el periodo anterior o
  * este empieza antes de `meta.desde`. En los ratios, si el divisor del periodo actual o del
  * anterior es 0, el valor es 0 y la variación null (se pasa anterior null para no inventar -100%).
  * Si el periodo ACTUAL no tiene filas (sync retrasada), todos los KPI van con `sinDato`.
- * Evolución: solo meses con cobertura. Campañas: periodo actual, top 20 por gasto.
+ * Evolución: solo meses con cobertura. Campañas: ver `construirTablaCampanas`.
  */
 export function construirAnuncios(
   meta: MetaAdsSnapshot,
@@ -140,39 +271,7 @@ export function construirAnuncios(
     f: (t: Totales) => number,
   ) => serieMensual(clave, etiqueta, formato, cubiertos, meta.filas, (m) => f(sumar(m)));
 
-  const porCampana = new Map<string, MetaAdsFilaDiaria[]>();
-  for (const f of filasA) {
-    const lista = porCampana.get(f.campanaId);
-    if (lista) lista.push(f);
-    else porCampana.set(f.campanaId, [f]);
-  }
-  const campanas = [...porCampana]
-    .map(([campanaId, filas]) => {
-      // Nombre y objetivo de la fila más reciente (fecha + campaña es único en el contrato).
-      const reciente = filas.reduce((x, y) => (y.fecha > x.fecha ? y : x));
-      const t = sumar(filas);
-      const r = ratios(t);
-      return {
-        campanaId,
-        campana: reciente.campana,
-        objetivo: reciente.objetivo,
-        gasto: t.gasto,
-        impresiones: t.impresiones,
-        clicsEnlace: t.clicsEnlace,
-        ctr: r.ctr,
-        compras: t.compras,
-        valorCompras: t.valorCompras,
-        roas: r.roas,
-        costePorCompra: r.costePorCompra,
-      };
-    })
-    .sort(
-      porDescYTexto(
-        (c) => c.gasto,
-        (c) => c.campana,
-      ),
-    )
-    .slice(0, 20);
+  const { campanas, totalesCampanas } = construirTablaCampanas(meta, periodo, filasA);
 
   return {
     moneda: meta.moneda,
@@ -196,5 +295,7 @@ export function construirAnuncios(
       mensual("roas", "ROAS", "decimal", (t) => dividir(t.valorCompras, t.gasto)),
     ],
     campanas,
+    totalesCampanas,
+    presupuestoVisible: true,
   };
 }

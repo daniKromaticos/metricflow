@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { GscDispositivo } from "./search-console";
 import { GeoMotor } from "./geo";
+import { MetaEstadoCampana, MetaPresupuesto } from "./meta-ads";
 
 /**
  * Vista del tablero de un cliente: lo que lib/rules (construirTablero) CALCULA a partir de
@@ -300,25 +301,96 @@ export const SeccionAnuncios = z.object({
   }),
   /** Gasto, compras, valor de compras y ROAS por mes. */
   evolucion: z.array(SerieMensual),
-  /** Campañas del periodo actual, top 20 por gasto. Ratios null si el divisor es 0. */
-  campanas: z
-    .array(
-      z.object({
-        campanaId: z.string(),
-        campana: z.string(),
-        objetivo: z.string(),
-        gasto: noNegativo,
-        impresiones: noNegativo,
-        clicsEnlace: noNegativo,
-        ctr: noNegativo.nullable(),
-        compras: noNegativo,
-        valorCompras: noNegativo,
-        roas: noNegativo.nullable(),
-        costePorCompra: noNegativo.nullable(),
-      }),
-    )
-    .max(20),
+  /**
+   * Tabla de campañas del periodo actual, como la del Administrador de anuncios: las campañas
+   * no archivadas de la cuenta más las que tuvieron actividad, ordenadas por gasto desc.
+   * Ratios null si el divisor es 0. Ver CampanaAnuncios y TotalesCampanas.
+   */
+  campanas: z.array(z.lazy(() => CampanaAnuncios)).max(100),
+  /** Fila de totales de la tabla de campañas. Opcional para productores previos. */
+  totalesCampanas: z.lazy(() => TotalesCampanas).optional(),
+  /**
+   * false si el usuario no puede ver presupuestos (rol cliente): lib/tablero.ts pone
+   * presupuesto = null en todas las campañas y la UI oculta la columna. Ausente = true.
+   */
+  presupuestoVisible: z.boolean().optional(),
 });
+export type SeccionAnuncios = z.infer<typeof SeccionAnuncios>;
+
+/** Resultado de una campaña con su etiqueta legible (lista cerrada en lib/rules). */
+export const ResultadoCampana = z.object({
+  /** Indicador crudo de Meta (p. ej. "actions:omni_landing_page_view"). */
+  tipo: z.string(),
+  /** Etiqueta en español, p. ej. «Visitas a la página de destino». Si el indicador no está
+   * en la lista: «Resultados». */
+  etiqueta: z.string(),
+  /** Etiqueta del coste, p. ej. «Por visita a la página de destino». */
+  etiquetaCoste: z.string(),
+});
+export type ResultadoCampana = z.infer<typeof ResultadoCampana>;
+
+/**
+ * Fila de la tabla de campañas. Fórmulas (lib/rules): costePorResultado = gasto / resultados ·
+ * tasaResultados = resultados / impresiones · ctrTodos = clics / impresiones ·
+ * ctr = clicsEnlace / impresiones · roas = valorCompras / gasto · costePorCompra = gasto / compras.
+ */
+export const CampanaAnuncios = z.object({
+  campanaId: z.string(),
+  campana: z.string(),
+  objetivo: z.string(),
+  /** null si la campaña no apareció en la última lectura de /campaigns. */
+  estado: MetaEstadoCampana.nullable(),
+  /** null si no se conoce o si el usuario no puede ver presupuestos. */
+  presupuesto: MetaPresupuesto.nullable(),
+  /** null si la campaña no informó tipo de resultado en el periodo. */
+  resultado: ResultadoCampana.nullable(),
+  resultados: noNegativo,
+  costePorResultado: noNegativo.nullable(),
+  tasaResultados: noNegativo.nullable(),
+  gasto: noNegativo,
+  impresiones: noNegativo,
+  /** Alcance exacto de la campaña en el periodo; null si Meta no lo dio para ese rango. */
+  alcance: noNegativo.nullable(),
+  clics: noNegativo,
+  clicsEnlace: noNegativo,
+  ctrTodos: noNegativo.nullable(),
+  ctr: noNegativo.nullable(),
+  visitasPerfilInstagram: noNegativo,
+  visitasPaginaDestino: noNegativo,
+  compras: noNegativo,
+  valorCompras: noNegativo,
+  roas: noNegativo.nullable(),
+  costePorCompra: noNegativo.nullable(),
+});
+export type CampanaAnuncios = z.infer<typeof CampanaAnuncios>;
+
+/**
+ * Totales de la tabla. Si las campañas mezclan tipos de resultado, resultado = null y
+ * resultados / costePorResultado = null (Meta: «Conversiones múltiples»). alcance = alcance
+ * sin duplicar de la cuenta en el periodo (no la suma de campañas); null si no se conoce.
+ * ctrTodos = clics / impresiones del total.
+ */
+export const TotalesCampanas = z.object({
+  /** Todas las campañas del periodo, aunque la tabla muestre solo las 100 primeras. */
+  numeroCampanas: noNegativo,
+  /**
+   * true si las campañas tienen MÁS DE UN tipo de resultado (la UI pinta «Conversiones
+   * múltiples»); false si tienen uno o ninguno (con ninguno, resultado = null y la UI pinta «—»).
+   */
+  mixto: z.boolean(),
+  resultado: ResultadoCampana.nullable(),
+  resultados: noNegativo.nullable(),
+  costePorResultado: noNegativo.nullable(),
+  gasto: noNegativo,
+  impresiones: noNegativo,
+  alcance: noNegativo.nullable(),
+  clics: noNegativo,
+  clicsEnlace: noNegativo,
+  ctrTodos: noNegativo.nullable(),
+  visitasPerfilInstagram: noNegativo,
+  visitasPaginaDestino: noNegativo,
+});
+export type TotalesCampanas = z.infer<typeof TotalesCampanas>;
 
 // ---------- Tablero completo ----------
 

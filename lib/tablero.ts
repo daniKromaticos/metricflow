@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { clientLogos, clients, dataSources } from "@/db/schema";
-import type { SeccionTablero, TableroCliente } from "@/lib/contracts";
+import type { SeccionAnuncios, SeccionTablero, TableroCliente } from "@/lib/contracts";
 import { esAgencia, puedeVerCliente, puedeVerSeccion } from "@/lib/auth/autorizacion";
 import { requireUser, type Usuario } from "@/lib/dal";
 import { calcularPeriodo, sumarDias, ultimosMeses } from "@/lib/rules/periodos";
@@ -86,7 +86,7 @@ export function recortarTablero(tablero: TableroCliente, usuario: Usuario): Tabl
     resumen: ve("resumen") ? tablero.resumen : null,
     seo: ve("seo") ? tablero.seo : null,
     trafico: ve("trafico") ? tablero.trafico : null,
-    anuncios: ve("anuncios") ? (tablero.anuncios ?? null) : null,
+    anuncios: ve("anuncios") && tablero.anuncios ? sinPresupuestos(tablero.anuncios) : null,
     tendencias: ve("tendencias") ? tablero.tendencias : null,
     geo: ve("geo") ? tablero.geo : null,
     actualizacion: {
@@ -97,6 +97,15 @@ export function recortarTablero(tablero: TableroCliente, usuario: Usuario): Tabl
       geo: ve("geo") || ve("resumen") ? actualizacion.geo : null,
       metaAds: ve("anuncios") ? (actualizacion.metaAds ?? null) : null,
     },
+  };
+}
+
+/** Los presupuestos de campaña son solo de la agencia: a un cliente no le llegan. */
+function sinPresupuestos(anuncios: SeccionAnuncios): SeccionAnuncios {
+  return {
+    ...anuncios,
+    campanas: anuncios.campanas.map((c) => ({ ...c, presupuesto: null })),
+    presupuestoVisible: false,
   };
 }
 

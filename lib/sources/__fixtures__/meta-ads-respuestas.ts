@@ -109,3 +109,115 @@ export const errorLimite = {
     fbtrace_id: "AbC125",
   },
 };
+
+// --- Tabla de campañas: results, clics, visitas, campañas y alcance por campaña ---
+
+/** `results` con attribution_windows (forma real de la v26.0). */
+export const filaConResultados = {
+  campaign_id: "120200000000010",
+  campaign_name: "Tráfico | Web",
+  objective: "OUTCOME_TRAFFIC",
+  spend: "80.10",
+  impressions: "9000",
+  reach: "6000",
+  inline_link_clicks: "300",
+  clicks: "450",
+  instagram_profile_visits: "12",
+  actions: [
+    { action_type: "link_click", value: "300" },
+    { action_type: "landing_page_view", value: "210" },
+    // Misma conversión duplicada: no debe sumarse con landing_page_view.
+    { action_type: "omni_landing_page_view", value: "210" },
+  ],
+  results: [
+    {
+      indicator: "actions:omni_landing_page_view",
+      values: [{ value: "210", attribution_windows: ["7d_click", "1d_view"] }],
+    },
+  ],
+  date_start: "2026-11-22",
+  date_stop: "2026-11-22",
+};
+
+/** `results` sin attribution_windows. */
+export const filaResultadosSinVentanas = {
+  ...filaConResultados,
+  campaign_id: "120200000000011",
+  results: [{ indicator: "profile_visit_view", values: [{ value: "35" }] }],
+};
+
+/** `results` vacío o sin valores; clics e IG ausentes. */
+export const filaResultadosVacios = {
+  ...filaConResultados,
+  campaign_id: "120200000000012",
+  clicks: undefined,
+  instagram_profile_visits: undefined,
+  actions: undefined,
+  results: [],
+};
+export const filaResultadosSinValores = {
+  ...filaResultadosVacios,
+  campaign_id: "120200000000013",
+  results: [{ indicator: "actions:omni_landing_page_view", values: [] }],
+};
+
+export const campanasPagina1 = {
+  data: [
+    {
+      id: "120200000000010",
+      name: "Tráfico | Web",
+      effective_status: "ACTIVE",
+      daily_budget: "2550",
+    },
+    {
+      id: "120200000000011",
+      name: "Perfil",
+      effective_status: "CAMPAIGN_PAUSED",
+      lifetime_budget: "100000",
+    },
+    {
+      id: "120200000000012",
+      name: "Con conjuntos",
+      effective_status: "WITH_ISSUES",
+      daily_budget: "0",
+      lifetime_budget: "0",
+    },
+  ],
+  paging: {
+    cursors: { before: "c1", after: "c2" },
+    next: "https://graph.facebook.com/v26.0/act_1234567890/campaigns?access_token=EAAGtokenFalsoDePruebas1234567890abcdef&fields=id&after=c2",
+  },
+};
+export const campanasPagina2 = {
+  data: [
+    { id: "120200000000013", name: "Vieja", effective_status: "DELETED" },
+    { id: "120200000000014", name: "En revisión", effective_status: "PENDING_REVIEW" },
+  ],
+  paging: { cursors: { before: "c3", after: "c4" } },
+};
+
+export const alcancePorCampanaPagina1 = {
+  data: [
+    {
+      campaign_id: "120200000000010",
+      reach: "5100",
+      date_start: "2026-11-01",
+      date_stop: "2026-11-26",
+    },
+  ],
+  paging: {
+    cursors: { before: "r1", after: "r2" },
+    next: "https://graph.facebook.com/v26.0/act_1234567890/insights?access_token=EAAGtokenFalsoDePruebas1234567890abcdef&level=campaign&fields=campaign_id,reach&after=r2",
+  },
+};
+export const alcancePorCampanaPagina2 = {
+  data: [
+    {
+      campaign_id: "120200000000011",
+      reach: "800",
+      date_start: "2026-11-01",
+      date_stop: "2026-11-26",
+    },
+  ],
+  paging: { cursors: { before: "r3", after: "r4" } },
+};

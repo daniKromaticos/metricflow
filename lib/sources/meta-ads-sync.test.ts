@@ -5,9 +5,15 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
-import type { FuenteMetaAds, MetaAdsConsulta, MetaAdsFilaDiaria } from "@/lib/contracts";
+import type {
+  FuenteMetaAds,
+  MetaAdsConsulta,
+  MetaAdsFilaDiaria,
+  MetaCampana,
+} from "@/lib/contracts";
 import { ErrorMetaAds } from "./meta-ads-errores";
 import type { FuenteMetaAdsExtendida } from "./meta-ads";
+import { leerSnapshotMetaAds } from "./meta-ads-lectura";
 import { datosParaLog, hoyEnZona, sincronizarMetaAds } from "./meta-ads-sync";
 
 const pg = new PGlite();
@@ -55,6 +61,11 @@ const fila = (fecha: string, campanaId = "111", gasto = 10): MetaAdsFilaDiaria =
   compras: 1,
   valorCompras: 50,
   leads: 0,
+  clics: 30,
+  visitasPaginaDestino: 15,
+  visitasPerfilInstagram: 3,
+  resultados: 15,
+  tipoResultado: "actions:omni_landing_page_view",
 });
 
 /** Fuente falsa: devuelve las filas dadas que caen en el rango y un alcance por rango pedido. */
@@ -62,6 +73,7 @@ function fuenteFalsa(
   filas: MetaAdsFilaDiaria[] | Error,
   alAcabar?: () => Promise<void>,
   zona?: string,
+  extra: { campanas?: MetaCampana[]; alcanceCampanas?: Record<string, number> } = {},
 ) {
   const consultas: MetaAdsConsulta[] = [];
   const fuente: FuenteMetaAds & { obtenerCuenta?: FuenteMetaAdsExtendida["obtenerCuenta"] } = {
@@ -81,6 +93,14 @@ function fuenteFalsa(
           ...r,
           alcance: 1000 + i,
         })),
+        campanas: extra.campanas ?? [],
+        alcancePorCampana: (c.rangosAlcanceCampanas ?? []).flatMap((r) =>
+          Object.entries(extra.alcanceCampanas ?? {}).map(([campanaId, alcance]) => ({
+            campanaId,
+            ...r,
+            alcance,
+          })),
+        ),
         obtenidoEn: new Date().toISOString(),
       };
       await alAcabar?.();
@@ -265,6 +285,121 @@ describe("sincronizarMetaAds", () => {
   });
 });
 
+describe("tabla de campañas", () => {
+  const campanas: MetaCampana[] = [
+    {
+      campanaId: "111",
+      nombre: "Una",
+      estado: "activa",
+      presupuesto: { tipo: "diario", importe: 25.5 },
+    },
+    { campanaId: "222", nombre: "Dos", estado: "en_pausa", presupuesto: { tipo: "conjuntos" } },
+  ];
+  const campanasDe = (clientId: string) =>
+    baseDeDatos
+      .select()
+      .from(schema.metaAdsCampaigns)
+      .where(eq(schema.metaAdsCampaigns.clientId, clientId));
+  const alcanceCampanasDe = (clientId: string) =>
+    baseDeDatos
+      .select()
+      .from(schema.metaAdsAlcanceCampana)
+      .where(eq(schema.metaAdsAlcanceCampana.clientId, clientId));
+
+  it("guarda columnas nuevas de daily, campañas (con moneda) y alcance por campaña (actual)", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente, consultas } = fuenteFalsa([fila("2026-11-25")], undefined, undefined, {
+      campanas,
+      alcanceCampanas: { "111": 700, "222": 90 },
+    });
+    await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA });
+
+    expect(consultas[0]!.rangosAlcanceCampanas).toEqual([
+      { desde: "2026-10-29", hasta: "2026-11-25" },
+    ]);
+    expect((await filasDe(clientId))[0]).toMatchObject({
+      clicks: 30,
+      landingPageViews: 15,
+      igProfileVisits: 3,
+      results: 15,
+      resultIndicator: "actions:omni_landing_page_view",
+    });
+    const guardadas = (await campanasDe(clientId)).sort((a, b) =>
+      a.campaignId.localeCompare(b.campaignId),
+    );
+    expect(guardadas).toMatchObject([
+      {
+        campaignId: "111",
+        status: "activa",
+        budgetType: "diario",
+        budgetAmount: 25.5,
+        currency: "EUR",
+      },
+      {
+        campaignId: "222",
+        status: "en_pausa",
+        budgetType: "conjuntos",
+        budgetAmount: null,
+        currency: "EUR",
+      },
+    ]);
+    const alcances = (await alcanceCampanasDe(clientId)).sort((a, b) =>
+      a.campaignId.localeCompare(b.campaignId),
+    );
+    expect(alcances).toMatchObject([
+      { campaignId: "111", tipo: "actual", desde: "2026-10-29", hasta: "2026-11-25", reach: 700 },
+      { campaignId: "222", tipo: "actual", reach: 90 },
+    ]);
+  });
+
+  it("reemplaza las tablas en cada sync (desaparece lo que Meta ya no devuelve)", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarMetaAds({
+      clientId,
+      fuente: fuenteFalsa([], undefined, undefined, {
+        campanas,
+        alcanceCampanas: { "111": 700, "222": 90 },
+      }).fuente,
+      baseDeDatos,
+      ahora: AHORA,
+    });
+    await sincronizarMetaAds({
+      clientId,
+      fuente: fuenteFalsa([], undefined, undefined, {
+        campanas: [{ ...campanas[0]!, estado: "archivada" }],
+        alcanceCampanas: { "111": 800 },
+      }).fuente,
+      baseDeDatos,
+      ahora: DESPUES,
+    });
+    expect(await campanasDe(clientId)).toMatchObject([{ campaignId: "111", status: "archivada" }]);
+    expect(await alcanceCampanasDe(clientId)).toMatchObject([{ campaignId: "111", reach: 800 }]);
+  });
+
+  it("todo o nada: si falla la transacción no cambian las tablas nuevas", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarMetaAds({
+      clientId,
+      fuente: fuenteFalsa([], undefined, undefined, { campanas }).fuente,
+      baseDeDatos,
+      ahora: AHORA,
+    });
+    // Moneda inválida para el CHECK de la tabla: el insert de campañas falla tras borrar.
+    const mala = fuenteFalsa([], undefined, undefined, {
+      campanas: [{ ...campanas[0]!, campanaId: "333" }],
+    });
+    const original = mala.fuente.obtenerDiario;
+    mala.fuente.obtenerDiario = async (c) => ({ ...(await original(c)), moneda: "EURO" });
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(
+      sincronizarMetaAds({ clientId, fuente: mala.fuente, baseDeDatos, ahora: DESPUES }),
+    ).rejects.toBeInstanceOf(ErrorMetaAds);
+    errorSpy.mockRestore();
+    expect((await campanasDe(clientId)).map((c) => c.campaignId).sort()).toEqual(["111", "222"]);
+    expect((await fuenteDe(clientId)).lastSyncedAt?.toISOString()).toBe(AHORA.toISOString());
+  });
+});
+
 describe("hoy en la zona de la cuenta", () => {
   it("cuenta America/Caracas a las 02:00 UTC: hasta es el día local, no el de UTC", async () => {
     const clientId = await nuevoCliente();
@@ -315,5 +450,35 @@ describe("datosParaLog", () => {
 
   it("de un ErrorMetaAds sí incluye el mensaje", () => {
     expect(datosParaLog(new ErrorMetaAds("Hola", "red")).message).toBe("Hola");
+  });
+});
+
+describe("sin fila histórico (tras la migración 0009)", () => {
+  it("la sync entra en modo rellenar (pide toda la ventana) y la lectura es null hasta entonces", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarMetaAds({
+      clientId,
+      fuente: fuenteFalsa([fila("2026-11-25")]).fuente,
+      baseDeDatos,
+      ahora: AHORA,
+    });
+    expect(await leerSnapshotMetaAds({ clientId, baseDeDatos })).not.toBeNull();
+
+    // Lo que hace la migración: borrar la fila histórico.
+    await baseDeDatos
+      .delete(schema.metaAdsAlcance)
+      .where(
+        and(
+          eq(schema.metaAdsAlcance.clientId, clientId),
+          eq(schema.metaAdsAlcance.tipo, "historico"),
+        ),
+      );
+    expect(await leerSnapshotMetaAds({ clientId, baseDeDatos })).toBeNull();
+
+    const { fuente, consultas } = fuenteFalsa([fila("2026-11-25")]);
+    await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: DESPUES });
+    // Sin rellenar sería 2026-10-29 (solape de 28 días).
+    expect(consultas[0]!.desde).toBe("2025-12-01");
+    expect(await leerSnapshotMetaAds({ clientId, baseDeDatos })).not.toBeNull();
   });
 });

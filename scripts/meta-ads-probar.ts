@@ -32,7 +32,13 @@ async function main() {
   const hoy = new Date();
   const desde = iso(new Date(hoy.getTime() - 7 * MS_DIA));
   const hasta = iso(hoy);
-  const snapshot = await fuente.obtenerDiario({ cuentaId, desde, hasta, rangosAlcance: [] });
+  const snapshot = await fuente.obtenerDiario({
+    cuentaId,
+    desde,
+    hasta,
+    rangosAlcance: [],
+    rangosAlcanceCampanas: [{ desde, hasta }],
+  });
   const suma = (
     campo: "gasto" | "impresiones" | "clicsEnlace" | "compras" | "valorCompras" | "leads",
   ) => snapshot.filas.reduce((total, f) => total + f[campo], 0);
@@ -45,6 +51,23 @@ async function main() {
   console.log(`  Compras: ${suma("compras")} (valor ${suma("valorCompras").toFixed(2)})`);
   console.log(`  Leads: ${suma("leads")}`);
   console.log(`  Zona horaria: ${snapshot.zonaHoraria}`);
+
+  console.log(`\nCampañas (${snapshot.campanas.length}):`);
+  for (const c of snapshot.campanas) {
+    const p = c.presupuesto;
+    const presupuesto =
+      p.tipo === "conjuntos"
+        ? "presupuesto en los conjuntos"
+        : `${p.tipo} ${p.importe.toFixed(2)} ${snapshot.moneda}`;
+    const propias = snapshot.filas.filter((f) => f.campanaId === c.campanaId);
+    const resultados = propias.reduce((t, f) => t + f.resultados, 0);
+    const indicador = propias.find((f) => f.tipoResultado)?.tipoResultado ?? "(sin indicador)";
+    const alcance = snapshot.alcancePorCampana.find((a) => a.campanaId === c.campanaId)?.alcance;
+    console.log(
+      `  ${c.campanaId}  ${c.nombre}  [${c.estado}]  ${presupuesto}  resultados: ${resultados} ${indicador}` +
+        (alcance === undefined ? "" : `  alcance: ${alcance}`),
+    );
+  }
 }
 
 main().catch((error) => {

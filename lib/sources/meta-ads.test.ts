@@ -4,7 +4,15 @@ import * as fx from "./__fixtures__/meta-ads-respuestas";
 const entorno = vi.hoisted(() => ({ token: undefined as string | undefined }));
 vi.mock("@/lib/env", () => ({ env: () => ({ META_SYSTEM_USER_TOKEN: entorno.token }) }));
 
-import { crearFuenteMetaAds, partirRango, VERSION_GRAPH_API } from "./meta-ads";
+import {
+  crearFuenteMetaAds,
+  importeDeMeta,
+  mapearCampana,
+  mapearFila,
+  MONEDAS_SIN_DECIMALES,
+  partirRango,
+  VERSION_GRAPH_API,
+} from "./meta-ads";
 import { ErrorMetaAds } from "./meta-ads-errores";
 
 const json = (cuerpo: unknown, status = 200) =>
@@ -32,14 +40,26 @@ const consulta = {
 };
 
 /** Enruta por ruta y nivel de insights. */
-function enrutar(opciones: { diario?: unknown; estado?: number } = {}) {
+function enrutar(
+  opciones: { diario?: unknown; estado?: number; moneda?: string; paginado?: boolean } = {},
+) {
   fetchMock.mockImplementation(async (url: URL) => {
     const u = new URL(String(url));
+    const despues = u.searchParams.get("after");
     if (u.pathname.endsWith("/insights")) {
       if (u.searchParams.get("level") === "account") return json(fx.alcanceCuenta("15200"));
+      // Alcance por campaña: nivel campaign SIN time_increment.
+      if (!u.searchParams.has("time_increment")) {
+        if (!opciones.paginado) return json({ data: [] });
+        return json(despues === "r2" ? fx.alcancePorCampanaPagina2 : fx.alcancePorCampanaPagina1);
+      }
       return json(opciones.diario ?? fx.insightsDiarios, opciones.estado);
     }
-    return json(fx.infoCuenta);
+    if (u.pathname.endsWith("/campaigns")) {
+      if (!opciones.paginado) return json({ data: [] });
+      return json(despues === "c2" ? fx.campanasPagina2 : fx.campanasPagina1);
+    }
+    return json(opciones.moneda ? { ...fx.infoCuenta, currency: opciones.moneda } : fx.infoCuenta);
   });
 }
 
@@ -148,7 +168,7 @@ describe("obtenerDiario", () => {
     const cuenta = llamadas().filter((c) => c.url.searchParams.get("level") === "account");
     expect(cuenta).toHaveLength(2);
     expect(cuenta.every((c) => !c.url.searchParams.has("time_increment"))).toBe(true);
-    const diario = llamadas().find((c) => c.url.searchParams.get("level") === "campaign")!;
+    const diario = llamadas().find((c) => c.url.searchParams.has("time_increment"))!;
     expect(diario.url.searchParams.get("time_increment")).toBe("1");
     expect(diario.url.pathname).toBe(`/${VERSION_GRAPH_API}/act_1234567890/insights`);
     expect(JSON.parse(diario.url.searchParams.get("time_range")!)).toEqual({
@@ -166,7 +186,7 @@ describe("obtenerDiario", () => {
       rangosAlcance: [],
     });
     const tramos = llamadas()
-      .filter((c) => c.url.searchParams.get("level") === "campaign")
+      .filter((c) => c.url.searchParams.has("time_increment"))
       .map((c) => JSON.parse(c.url.searchParams.get("time_range")!));
     expect(tramos.length).toBe(4);
     expect(tramos[0]).toEqual({ since: "2026-01-01", until: "2026-03-31" });
@@ -284,5 +304,227 @@ describe("endurecimiento", () => {
     await expect(crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerCuenta("abc")).rejects.toMatchObject({
       tipo: "formato",
     });
+  });
+});
+
+describe("campos de la tabla de campañas en la fila diaria", () => {
+  const f = (o: object) => mapearFila(o as never);
+
+  it("pide results, clicks e instagram_profile_visits en la llamada diaria", async () => {
+    enrutar();
+    await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario(consulta);
+    const diario = llamadas().find((c) => c.url.searchParams.has("time_increment"))!;
+    const campos = diario.url.searchParams.get("fields")!.split(",");
+    expect(campos).toEqual(
+      expect.arrayContaining(["results", "clicks", "instagram_profile_visits"]),
+    );
+  });
+
+  it("results con attribution_windows: toma values[0].value e indicator", () => {
+    expect(f(fx.filaConResultados)).toMatchObject({
+      resultados: 210,
+      tipoResultado: "actions:omni_landing_page_view",
+      clics: 450,
+      visitasPerfilInstagram: 12,
+    });
+  });
+
+  it("results sin attribution_windows", () => {
+    expect(f(fx.filaResultadosSinVentanas)).toMatchObject({
+      resultados: 35,
+      tipoResultado: "profile_visit_view",
+    });
+  });
+
+  it("results ausente, vacío o sin valores: 0 y cadena vacía; clics e IG ausentes: 0", () => {
+    for (const fila of [fx.filaSinAcciones, fx.filaResultadosVacios, fx.filaResultadosSinValores]) {
+      expect(f(fila)).toMatchObject({ resultados: 0, tipoResultado: "" });
+    }
+    expect(f(fx.filaResultadosVacios)).toMatchObject({ clics: 0, visitasPerfilInstagram: 0 });
+  });
+
+  it("visitasPaginaDestino usa landing_page_view y no suma omni_landing_page_view", () => {
+    expect(f(fx.filaConResultados).visitasPaginaDestino).toBe(210);
+    expect(
+      f({
+        ...fx.filaConResultados,
+        actions: [{ action_type: "omni_landing_page_view", value: "99" }],
+      }).visitasPaginaDestino,
+    ).toBe(0);
+  });
+
+  it("filas duplicadas suman los campos nuevos", async () => {
+    enrutar({ diario: { data: [fx.filaConResultados, fx.filaConResultados] } });
+    const s = await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario(consulta);
+    expect(s.filas[0]).toMatchObject({
+      clics: 900,
+      visitasPaginaDestino: 420,
+      visitasPerfilInstagram: 24,
+      resultados: 420,
+      tipoResultado: "actions:omni_landing_page_view",
+    });
+  });
+});
+
+describe("campañas", () => {
+  it("pagina /campaigns y mapea estado y presupuesto", async () => {
+    enrutar({ paginado: true });
+    const s = await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario(consulta);
+    expect(s.campanas).toEqual([
+      {
+        campanaId: "120200000000010",
+        nombre: "Tráfico | Web",
+        estado: "activa",
+        presupuesto: { tipo: "diario", importe: 25.5 },
+      },
+      {
+        campanaId: "120200000000011",
+        nombre: "Perfil",
+        estado: "en_pausa",
+        presupuesto: { tipo: "total", importe: 1000 },
+      },
+      {
+        campanaId: "120200000000012",
+        nombre: "Con conjuntos",
+        estado: "con_problemas",
+        presupuesto: { tipo: "conjuntos" },
+      },
+      {
+        campanaId: "120200000000013",
+        nombre: "Vieja",
+        estado: "archivada",
+        presupuesto: { tipo: "conjuntos" },
+      },
+      {
+        campanaId: "120200000000014",
+        nombre: "En revisión",
+        estado: "otro",
+        presupuesto: { tipo: "conjuntos" },
+      },
+    ]);
+    const c = llamadas().filter((x) => x.url.pathname.endsWith("/campaigns"));
+    expect(c).toHaveLength(2);
+    expect(c[0]!.url.searchParams.get("limit")).toBe("100");
+    expect(c[0]!.url.searchParams.get("fields")).toBe(
+      "id,name,effective_status,daily_budget,lifetime_budget",
+    );
+    expect(c[1]!.url.searchParams.has("access_token")).toBe(false);
+  });
+
+  it.each([
+    ["ACTIVE", "activa"],
+    ["PAUSED", "en_pausa"],
+    ["CAMPAIGN_PAUSED", "en_pausa"],
+    ["ARCHIVED", "archivada"],
+    ["DELETED", "archivada"],
+    ["WITH_ISSUES", "con_problemas"],
+    ["DISAPPROVED", "con_problemas"],
+    ["IN_PROCESS", "otro"],
+    [undefined, "otro"],
+  ])("effective_status %s -> %s", (estado, esperado) => {
+    expect(mapearCampana({ id: "1", name: "x", effective_status: estado }, "USD")?.estado).toBe(
+      esperado,
+    );
+  });
+
+  it("presupuesto: diario manda sobre total; total; conjuntos si faltan o valen 0", () => {
+    const m = (o: object) => mapearCampana({ id: "1", name: "x", ...o }, "USD")?.presupuesto;
+    expect(m({ daily_budget: "1234", lifetime_budget: "9999" })).toEqual({
+      tipo: "diario",
+      importe: 12.34,
+    });
+    expect(m({ daily_budget: "0", lifetime_budget: "50000" })).toEqual({
+      tipo: "total",
+      importe: 500,
+    });
+    expect(m({})).toEqual({ tipo: "conjuntos" });
+    expect(m({ daily_budget: "0", lifetime_budget: "0" })).toEqual({ tipo: "conjuntos" });
+  });
+
+  it("monedas sin decimales no se dividen entre 100", () => {
+    expect([...MONEDAS_SIN_DECIMALES].sort()).toEqual(
+      ["CLP", "COP", "CRC", "HUF", "IDR", "ISK", "JPY", "KRW", "PYG", "TWD", "VND"].sort(),
+    );
+    expect(importeDeMeta("5000", "JPY")).toBe(5000);
+    expect(importeDeMeta("5000", "USD")).toBe(50);
+    expect(
+      mapearCampana({ id: "1", name: "x", daily_budget: "20000" }, "CLP")?.presupuesto,
+    ).toEqual({ tipo: "diario", importe: 20000 });
+  });
+
+  it("la moneda de la cuenta decide la conversión en obtenerDiario", async () => {
+    enrutar({ paginado: true, moneda: "COP" });
+    const s = await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario(consulta);
+    expect(s.campanas[0]!.presupuesto).toEqual({ tipo: "diario", importe: 2550 });
+  });
+});
+
+describe("alcance por campaña", () => {
+  const rangoActual = { desde: "2026-11-01", hasta: "2026-11-26" };
+
+  it("una llamada por rango, nivel campaign sin time_increment, con paginación", async () => {
+    enrutar({ paginado: true });
+    const s = await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario({
+      ...consulta,
+      rangosAlcance: [],
+      rangosAlcanceCampanas: [rangoActual, rangoActual],
+    });
+    expect(s.alcancePorCampana).toEqual([
+      { campanaId: "120200000000010", ...rangoActual, alcance: 5100 },
+      { campanaId: "120200000000011", ...rangoActual, alcance: 800 },
+    ]);
+    const c = llamadas().filter(
+      (x) =>
+        x.url.pathname.endsWith("/insights") &&
+        x.url.searchParams.get("level") === "campaign" &&
+        !x.url.searchParams.has("time_increment"),
+    );
+    // 2 páginas de un solo rango (el repetido no se pide dos veces).
+    expect(c).toHaveLength(2);
+    expect(c[0]!.url.searchParams.get("fields")).toBe("campaign_id,reach");
+    expect(JSON.parse(c[0]!.url.searchParams.get("time_range")!)).toEqual({
+      since: "2026-11-01",
+      until: "2026-11-26",
+    });
+    expect(c[1]!.url.searchParams.has("access_token")).toBe(false);
+  });
+
+  it("sin rangosAlcanceCampanas (default) no pide alcance por campaña", async () => {
+    enrutar({ paginado: true });
+    const s = await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario(consulta);
+    expect(s.alcancePorCampana).toEqual([]);
+    const c = llamadas().filter(
+      (x) =>
+        x.url.searchParams.get("level") === "campaign" && !x.url.searchParams.has("time_increment"),
+    );
+    expect(c).toHaveLength(0);
+  });
+});
+
+describe("moneda y campañas sin id", () => {
+  it.each([...MONEDAS_SIN_DECIMALES])("%s: sin decimales, no se divide", (moneda) => {
+    expect(importeDeMeta("12345", moneda)).toBe(12345);
+  });
+  it.each(["USD", "EUR"])("%s: se divide entre 100", (moneda) => {
+    expect(importeDeMeta("12345", moneda)).toBe(123.45);
+  });
+
+  it("campaña sin id válido se descarta con aviso sin datos de Meta y no tumba la carga", async () => {
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(mapearCampana({ name: "Secreta", effective_status: "ACTIVE" }, "USD")).toBeNull();
+    expect(mapearCampana({ id: "abc", name: "Secreta" }, "USD")).toBeNull();
+    fetchMock.mockImplementation(async (url: URL) => {
+      const u = new URL(String(url));
+      if (u.pathname.endsWith("/campaigns")) {
+        return json({ data: [{ name: "Secreta" }, { id: "42", name: "Buena" }] });
+      }
+      if (u.pathname.endsWith("/insights")) return json({ data: [] });
+      return json(fx.infoCuenta);
+    });
+    const s = await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario(consulta);
+    expect(s.campanas.map((c) => c.campanaId)).toEqual(["42"]);
+    expect(JSON.stringify(aviso.mock.calls)).not.toContain("Secreta");
+    expect(aviso.mock.calls[0]).toEqual(["[meta-ads] campaña sin id descartada"]);
+    aviso.mockRestore();
   });
 });

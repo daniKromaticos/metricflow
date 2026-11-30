@@ -1,7 +1,13 @@
 import "server-only";
 
 import { and, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
-import { dataSources, metaAdsAlcance, metaAdsDaily } from "@/db/schema";
+import {
+  dataSources,
+  metaAdsAlcance,
+  metaAdsAlcanceCampana,
+  metaAdsCampaigns,
+  metaAdsDaily,
+} from "@/db/schema";
 import type { FuenteMetaAds } from "@/lib/contracts";
 import { calcularPeriodo, hoyEnZona, ultimosMeses } from "@/lib/rules/periodos";
 import { type BaseDeDatos } from "./ga4-sync";
@@ -142,6 +148,7 @@ export async function sincronizarMetaAds(opciones: {
       desde,
       hasta,
       rangosAlcance: [rangos.historico, rangos.actual, rangos.anterior],
+      rangosAlcanceCampanas: [rangos.actual],
     });
     const alcanceDe = (r: { desde: string; hasta: string }) => {
       const e = snapshot.alcancePorRango.find((x) => x.desde === r.desde && x.hasta === r.hasta);
@@ -228,6 +235,11 @@ export async function sincronizarMetaAds(opciones: {
         purchases: f.compras,
         purchaseValue: f.valorCompras,
         leads: f.leads,
+        clicks: f.clics,
+        landingPageViews: f.visitasPaginaDestino,
+        igProfileVisits: f.visitasPerfilInstagram,
+        results: f.resultados,
+        resultIndicator: f.tipoResultado,
         currency: snapshot.moneda,
         syncedAt: ahora,
       }));
@@ -249,6 +261,40 @@ export async function sincronizarMetaAds(opciones: {
           syncedAt: ahora,
         })),
       );
+
+      // Tabla de campañas: se reemplaza entera, en la misma transacción (todo o nada).
+      await tx.delete(metaAdsCampaigns).where(eq(metaAdsCampaigns.clientId, clientId));
+      if (snapshot.campanas.length > 0) {
+        await tx.insert(metaAdsCampaigns).values(
+          snapshot.campanas.map((c) => ({
+            clientId,
+            campaignId: c.campanaId,
+            name: c.nombre,
+            status: c.estado,
+            budgetType: c.presupuesto.tipo,
+            budgetAmount: c.presupuesto.tipo === "conjuntos" ? null : c.presupuesto.importe,
+            currency: snapshot.moneda,
+            syncedAt: ahora,
+          })),
+        );
+      }
+      await tx.delete(metaAdsAlcanceCampana).where(eq(metaAdsAlcanceCampana.clientId, clientId));
+      const alcancesCampana = snapshot.alcancePorCampana.filter(
+        (a) => a.desde === rangos.actual.desde && a.hasta === rangos.actual.hasta,
+      );
+      if (alcancesCampana.length > 0) {
+        await tx.insert(metaAdsAlcanceCampana).values(
+          alcancesCampana.map((a) => ({
+            clientId,
+            campaignId: a.campanaId,
+            tipo: "actual" as const,
+            desde: a.desde,
+            hasta: a.hasta,
+            reach: a.alcance,
+            syncedAt: ahora,
+          })),
+        );
+      }
 
       await tx
         .update(dataSources)

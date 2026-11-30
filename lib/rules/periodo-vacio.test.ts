@@ -82,11 +82,18 @@ const metaAds: MetaAdsSnapshot = {
       compras: 20,
       valorCompras: 2000,
       leads: 0,
+      clics: 900,
+      visitasPaginaDestino: 0,
+      visitasPerfilInstagram: 0,
+      resultados: 0,
+      tipoResultado: "",
     },
   ],
   alcancePorRango: [],
+  campanas: [],
+  alcancePorCampana: [],
   obtenidoEn: OBTENIDO,
-} as MetaAdsSnapshot;
+};
 
 function resultados() {
   const tablero = construirTablero({

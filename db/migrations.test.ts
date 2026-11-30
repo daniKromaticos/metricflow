@@ -81,6 +81,8 @@ describe("seguridad", () => {
         "ga4_paginas",
         "ga4_totales",
         "meta_ads_alcance",
+        "meta_ads_alcance_campana",
+        "meta_ads_campaigns",
         "meta_ads_daily",
         "usuarios",
         "reports",
