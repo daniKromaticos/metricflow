@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { tableroEjemplo } from "./__fixtures__/tablero-ejemplo";
 import { CabeceraTablero } from "./cabecera-tablero";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/clientes/beco" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/clientes/beco",
+  useRouter: () => ({ push: vi.fn() }),
+}));
 
 describe("CabeceraTablero", () => {
   it("la agencia ve el enlace de vuelta a la cartera de clientes", () => {
@@ -20,6 +23,36 @@ describe("CabeceraTablero", () => {
     );
     expect(salida).not.toContain('href="/"');
     expect(salida).not.toContain(">Clientes<");
+  });
+});
+
+describe("CabeceraTablero: periodo", () => {
+  it("muestra el selector con el preset activo y el rango", () => {
+    const salida = renderToStaticMarkup(
+      <CabeceraTablero tablero={tableroEjemplo} secciones={["resumen"]} esAgencia preset="90d" />,
+    );
+    expect(salida).toContain("Periodo:");
+    expect(salida).toMatch(/<option value="90d" selected/);
+  });
+
+  it("en Conexiones no hay selector ni rango", () => {
+    const salida = renderToStaticMarkup(
+      <CabeceraTablero
+        tablero={tableroEjemplo}
+        secciones={["resumen"]}
+        esAgencia
+        mostrarPeriodo={false}
+      />,
+    );
+    expect(salida).not.toContain("<select");
+    expect(salida).not.toContain("Periodo:");
+  });
+
+  it("un cliente (solo Resumen) no ve la barra de pestañas", () => {
+    const salida = renderToStaticMarkup(
+      <CabeceraTablero tablero={tableroEjemplo} secciones={["resumen"]} esAgencia={false} />,
+    );
+    expect(salida).not.toContain("Secciones del tablero");
   });
 });
 

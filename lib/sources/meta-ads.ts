@@ -15,6 +15,26 @@ import {
 } from "@/lib/contracts";
 import { env } from "@/lib/env";
 import { ErrorMetaAds, traducirErrorMeta } from "./meta-ads-errores";
+import { rangosUnicos } from "./tipos-periodo";
+
+/** Peticiones de alcance (cuenta + campañas) simultáneas como máximo, con un único limitador por obtenerDiario. */
+const CONCURRENCIA_ALCANCE = 4;
+
+/** Limitador: como mucho `n` tareas en vuelo a la vez; las demás esperan su turno (FIFO). */
+function crearLimitador(n: number) {
+  let activas = 0;
+  const cola: (() => void)[] = [];
+  return async function limitar<T>(tarea: () => Promise<T>): Promise<T> {
+    if (activas >= n) await new Promise<void>((seguir) => cola.push(seguir));
+    activas++;
+    try {
+      return await tarea();
+    } finally {
+      activas--;
+      cola.shift()?.();
+    }
+  };
+}
 
 /** Versión de la Graph API (estable; changelog de Meta: v27.0 salió el 2026-11-04, v26.0 el 2026-07-29). */
 export const VERSION_GRAPH_API = "v26.0";
@@ -219,6 +239,16 @@ export interface FuenteMetaAdsExtendida extends FuenteMetaAds {
   obtenerCuenta(cuentaId: string): Promise<{ moneda: string; zonaHoraria: string }>;
 }
 
+/**
+ * Peticiones a la Graph API por obtenerDiario (cuenta con 365 días de histórico y los 5 presets):
+ *  1 (datos de la cuenta) + 1 (lista de campañas, 1 página por cada 100) + ceil(días/90) de
+ *  insights diarios (5) + hasta 12 de alcance de cuenta (histórico + 10 rangos de presets +
+ *  el rango diario, sin repetir) + hasta 5 de alcance por campaña = unas 24, más paginación.
+ * Concurrencia real: las de alcance (cuenta + campañas, hasta 17) pasan por UN limitador de 4;
+ * a eso se suman la cadena secuencial de insights, la de cuenta y la de campañas: máx. ~7 en vuelo.
+ * No se usa la Batch API de Meta: obliga a POST con token en el cuerpo y a reensamblar la
+ * paginación y los errores por elemento.
+ */
 export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
   const credencial = token ?? env().META_SYSTEM_USER_TOKEN;
   if (!credencial) {
@@ -384,6 +414,8 @@ export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
         throw error instanceof ZodError ? resumenZod(error) : error;
       }
       const cuenta = consulta.cuentaId;
+      // Un solo limitador para el alcance de cuenta y el de campañas.
+      const limitarAlcance = crearLimitador(CONCURRENCIA_ALCANCE);
       try {
         const [cuentaInfo, filasInsights, alcances, campanasMeta, alcancesCampana] =
           await Promise.all([
@@ -411,13 +443,16 @@ export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
             })(),
             // Sin repetir: no se pide dos veces el mismo desde/hasta.
             Promise.all(
-              [
-                ...new Map(
-                  [{ desde: consulta.desde, hasta: consulta.hasta }, ...consulta.rangosAlcance].map(
-                    (r) => [`${r.desde}|${r.hasta}`, { desde: r.desde, hasta: r.hasta }] as const,
-                  ),
-                ).values(),
-              ].map(async (r) => ({ ...r, alcance: await alcanceDe(cuenta, r.desde, r.hasta) })),
+              rangosUnicos([
+                { desde: consulta.desde, hasta: consulta.hasta },
+                ...consulta.rangosAlcance,
+              ]).map((r) =>
+                limitarAlcance(async () => ({
+                  desde: r.desde,
+                  hasta: r.hasta,
+                  alcance: await alcanceDe(cuenta, r.desde, r.hasta),
+                })),
+              ),
             ),
             pedirTodo<CampanaMeta>(
               construir(`/act_${cuenta}/campaigns`, {
@@ -426,13 +461,9 @@ export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
               }),
             ),
             Promise.all(
-              [
-                ...new Map(
-                  (consulta.rangosAlcanceCampanas ?? []).map(
-                    (r) => [`${r.desde}|${r.hasta}`, { desde: r.desde, hasta: r.hasta }] as const,
-                  ),
-                ).values(),
-              ].map((r) => alcancePorCampanaDe(cuenta, r.desde, r.hasta)),
+              rangosUnicos(consulta.rangosAlcanceCampanas ?? []).map((r) =>
+                limitarAlcance(() => alcancePorCampanaDe(cuenta, r.desde, r.hasta)),
+              ),
             ),
           ]);
         const moneda = cuentaInfo.currency ?? "";

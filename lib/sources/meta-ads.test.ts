@@ -132,6 +132,41 @@ describe("crearFuenteMetaAds", () => {
 });
 
 describe("obtenerDiario", () => {
+  it("nunca hay más de 4 peticiones de alcance (cuenta + campañas) en vuelo", async () => {
+    let enVuelo = 0;
+    let maximo = 0;
+    fetchMock.mockImplementation(async (url: URL) => {
+      const u = new URL(String(url));
+      const esAlcance = u.pathname.endsWith("/insights") && !u.searchParams.has("time_increment");
+      if (esAlcance) {
+        enVuelo++;
+        maximo = Math.max(maximo, enVuelo);
+        await new Promise((r) => setTimeout(r, 5));
+        enVuelo--;
+        return u.searchParams.get("level") === "account"
+          ? json(fx.alcanceCuenta("100"))
+          : json({ data: [] });
+      }
+      if (u.pathname.endsWith("/insights")) return json({ data: [] });
+      if (u.pathname.endsWith("/campaigns")) return json({ data: [] });
+      return json(fx.infoCuenta);
+    });
+    const rango = (i: number) => ({
+      desde: `2026-01-${String(i + 1).padStart(2, "0")}`,
+      hasta: `2026-02-${String(i + 1).padStart(2, "0")}`,
+    });
+    await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario({
+      ...consulta,
+      rangosAlcance: Array.from({ length: 11 }, (_, i) => rango(i)),
+      rangosAlcanceCampanas: Array.from({ length: 5 }, (_, i) => rango(i + 20)),
+    });
+    const alcance = llamadas().filter(
+      (l) => l.url.pathname.endsWith("/insights") && !l.url.searchParams.has("time_increment"),
+    );
+    expect(alcance).toHaveLength(12 + 5);
+    expect(maximo).toBe(4);
+  });
+
   it("compras: purchase si existe, si no el evento de píxel; nunca se suman", async () => {
     enrutar();
     const s = await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario(consulta);

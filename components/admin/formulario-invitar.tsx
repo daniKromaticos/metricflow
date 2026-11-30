@@ -11,9 +11,9 @@ import type { ClienteAsignable } from "@/lib/admin/tipos";
 import { CamposAcceso } from "./campos-acceso";
 import { type ValorAcceso, validarAcceso } from "./etiquetas";
 
-const INICIAL: ValorAcceso = { rol: "equipo", clienteId: null, secciones: [] };
+const INICIAL: ValorAcceso = { rol: "equipo", clienteId: null };
 
-/** Invita a un usuario por correo, con su rol y (si es cliente) su cliente y secciones. */
+/** Invita a un usuario por correo, con su rol y (si es cliente) su cliente. */
 export function FormularioInvitar({
   clientes,
   alInvitar,

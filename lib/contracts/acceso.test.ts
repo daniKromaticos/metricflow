@@ -8,29 +8,17 @@ describe("DatosUsuario", () => {
     );
   });
 
-  it("un cliente necesita workspace y al menos una sección válida", () => {
+  it("un cliente necesita workspace; ya no lleva secciones (siempre ve el Resumen)", () => {
     const base = { email: "maria@beco.com", rol: "cliente" };
     expect(DatosUsuario.safeParse(base).success).toBe(false);
-    expect(
-      DatosUsuario.safeParse({
-        ...base,
-        clienteId: "0b7e1c2d-3f4a-4b5c-9d6e-7f8a9b0c1d2e",
-        secciones: [],
-      }).success,
-    ).toBe(false);
-    expect(
-      DatosUsuario.safeParse({
-        ...base,
-        clienteId: "0b7e1c2d-3f4a-4b5c-9d6e-7f8a9b0c1d2e",
-        secciones: ["trafico", "conexiones"],
-      }).success,
-    ).toBe(false);
-    expect(
-      DatosUsuario.safeParse({
-        ...base,
-        clienteId: "0b7e1c2d-3f4a-4b5c-9d6e-7f8a9b0c1d2e",
-        secciones: ["trafico"],
-      }).success,
-    ).toBe(true);
+    const ok = DatosUsuario.safeParse({ ...base, clienteId: "0b7e1c2d-3f4a-4b5c-9d6e-7f8a9b0c1d2e" });
+    expect(ok.success).toBe(true);
+    // Un "secciones" enviado de más se descarta: no se guarda ni se usa.
+    const extra = DatosUsuario.safeParse({
+      ...base,
+      clienteId: "0b7e1c2d-3f4a-4b5c-9d6e-7f8a9b0c1d2e",
+      secciones: ["trafico"],
+    });
+    expect(extra.success && "secciones" in extra.data).toBe(false);
   });
 });

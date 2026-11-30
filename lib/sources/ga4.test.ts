@@ -257,9 +257,12 @@ describe("obtenerDiario: rowCount ausente", () => {
 describe("obtenerTotales", () => {
   const consultaTotales = {
     propiedadId: "111111111",
-    historico: { desde: "2025-12-01", hasta: "2026-11-26" },
-    actual: { desde: "2026-10-29", hasta: "2026-11-25" },
-    anterior: { desde: "2026-10-01", hasta: "2026-10-28" },
+    rangos: [
+      { desde: "2025-12-01", hasta: "2026-11-26" },
+      { desde: "2026-10-29", hasta: "2026-11-25" },
+      { desde: "2026-10-01", hasta: "2026-10-28" },
+    ],
+    rangoPaginas: { desde: "2026-10-29", hasta: "2026-11-25" },
   };
 
   it("pide todo en un solo batchRunReports y asigna cada rango por su índice", async () => {
@@ -287,16 +290,61 @@ describe("obtenerTotales", () => {
     });
 
     expect(t.zonaHoraria).toBe("Europe/Madrid");
-    expect(t.historico).toEqual({
-      ...consultaTotales.historico,
+    expect(t.usuarios[0]).toEqual({
+      ...consultaTotales.rangos[0],
       usuariosActivos: 5000,
       usuariosOrganicos: 2100,
     });
-    expect(t.actual).toMatchObject({ usuariosActivos: 450, usuariosOrganicos: 190 });
+    expect(t.usuarios[1]).toMatchObject({ usuariosActivos: 450, usuariosOrganicos: 190 });
     // Sin fila orgánica para el rango 2: vale 0.
-    expect(t.anterior).toMatchObject({ usuariosActivos: 410, usuariosOrganicos: 0 });
+    expect(t.usuarios[2]).toMatchObject({ usuariosActivos: 410, usuariosOrganicos: 0 });
     expect(t.paginas).toHaveLength(2);
     expect(t.paginas[0]).toMatchObject({ ruta: "/", vistas: 900 });
+  });
+
+  it("11 rangos: informes de 4 dateRanges y 2 llamadas batchRunReports (5 + 2 informes)", async () => {
+    const rangos = Array.from({ length: 11 }, (_, i) => ({
+      desde: `2026-01-${String(i + 1).padStart(2, "0")}`,
+      hasta: `2026-02-${String(i + 1).padStart(2, "0")}`,
+    }));
+    let contador = 0;
+    // Respuesta sintética: activos = 100 + índice global; orgánicos = 10 + índice global.
+    batchRunReports.mockImplementation(
+      async ({ requests }: { requests: { dateRanges: unknown[] }[] }) => {
+        const base = contador;
+        contador += requests.length;
+        const reports = requests.map((r, i) => {
+          if ("dimensions" in r) {
+            return { metadata: { timeZone: "Europe/Madrid" }, rows: [] };
+          }
+          return {
+            metadata: { timeZone: "Europe/Madrid" },
+            rows: r.dateRanges.map((_, k) => ({
+              dimensionValues: [{ value: `date_range_${k}` }],
+              // base según el informe: informes 0-2 son "todos"; 3-5, orgánicos (en el 1.er lote 0-4).
+              metricValues: [{ value: String(base + i) }],
+            })),
+          };
+        });
+        return [{ reports }];
+      },
+    );
+
+    const t = await crearFuenteGa4().obtenerTotales({ ...consultaTotales, rangos });
+
+    expect(batchRunReports).toHaveBeenCalledTimes(2);
+    const lotes = batchRunReports.mock.calls.map(
+      (c) => c[0].requests as { dateRanges: unknown[] }[],
+    );
+    expect(lotes.map((l) => l.length)).toEqual([5, 2]);
+    for (const l of lotes) for (const r of l) expect(r.dateRanges.length).toBeLessThanOrEqual(4);
+    expect(lotes.flat().map((r) => r.dateRanges.length)).toEqual([4, 4, 3, 4, 4, 3, 1]);
+    expect(t.usuarios).toHaveLength(11);
+    expect(t.usuarios.map((u) => u.desde)).toEqual(rangos.map((r) => r.desde));
+    // Informes 0,1,2 = todos (índice del informe); 3,4,5 = orgánicos.
+    expect(t.usuarios[0]).toMatchObject({ usuariosActivos: 0, usuariosOrganicos: 3 });
+    expect(t.usuarios[5]).toMatchObject({ usuariosActivos: 1, usuariosOrganicos: 4 });
+    expect(t.usuarios[10]).toMatchObject({ usuariosActivos: 2, usuariosOrganicos: 5 });
   });
 
   it("traduce errores de cuota a un ErrorGa4 en español", async () => {
@@ -334,19 +382,19 @@ describe("obtenerTotales", () => {
     }
   });
 
-  it("sin filas devuelve 0 en los tres rangos", async () => {
+  it("sin filas devuelve 0 en todos los rangos", async () => {
     batchRunReports.mockResolvedValueOnce([
       { reports: [{ rows: [] }, { rows: [] }, { rows: [] }] },
     ]);
     const t = await crearFuenteGa4().obtenerTotales(consultaTotales);
-    expect([t.historico, t.actual, t.anterior].map((r) => r.usuariosActivos)).toEqual([0, 0, 0]);
+    expect(t.usuarios.map((r) => r.usuariosActivos)).toEqual([0, 0, 0]);
   });
 
   it("rechaza un rango invertido antes de llamar a Google", async () => {
     await expect(
       crearFuenteGa4().obtenerTotales({
         ...consultaTotales,
-        actual: { desde: "2026-11-25", hasta: "2026-10-29" },
+        rangos: [{ desde: "2026-11-25", hasta: "2026-10-29" }],
       }),
     ).rejects.toThrow();
     expect(batchRunReports).not.toHaveBeenCalled();

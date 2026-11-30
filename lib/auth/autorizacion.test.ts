@@ -97,18 +97,19 @@ describe("resolverAcceso y permisos", () => {
     ...extra,
   });
 
-  it("un cliente activo entra solo con su workspace y sus secciones", () => {
+  it("un cliente activo entra solo a su workspace y solo al Resumen (ignora sus secciones guardadas)", () => {
     const usuario = resolverAcceso(identidad, fila(), allowlist);
     expect(usuario).toEqual({
       id: ID,
       email: "maria@beco.com",
       rol: "cliente",
       clienteId: CLIENTE,
-      secciones: ["resumen", "trafico"],
+      secciones: ["resumen"],
     });
     expect(puedeVerCliente(usuario!, CLIENTE)).toBe(true);
     expect(puedeVerCliente(usuario!, OTRO)).toBe(false);
-    expect(puedeVerSeccion(usuario!, "trafico")).toBe(true);
+    expect(puedeVerSeccion(usuario!, "resumen")).toBe(true);
+    expect(puedeVerSeccion(usuario!, "trafico")).toBe(false);
     expect(puedeVerSeccion(usuario!, "anuncios")).toBe(false);
     expect(esAgencia(usuario!)).toBe(false);
   });
@@ -130,10 +131,28 @@ describe("resolverAcceso y permisos", () => {
     ["otro id", fila({ id: OTRO })],
     ["otro email", fila({ email: "otra@beco.com" })],
     ["cliente sin workspace", fila({ clientId: null })],
-    ["cliente sin secciones", fila({ secciones: [] })],
-    ["sección desconocida", fila({ secciones: ["resumen", "conexiones"] })],
   ])("niega el acceso: %s", (_caso, f) => {
     expect(resolverAcceso(identidad, f, allowlist)).toBeNull();
+  });
+
+  it.each([
+    ["sin secciones guardadas", fila({ secciones: [] })],
+    ["con secciones viejas o desconocidas", fila({ secciones: ["trafico", "conexiones"] })],
+  ])("un cliente %s entra igual, solo al Resumen", (_caso, f) => {
+    const usuario = resolverAcceso(identidad, f, allowlist);
+    expect(usuario?.secciones).toEqual(["resumen"]);
+  });
+
+  it("un Usuario cliente construido a mano con más secciones solo ve el Resumen", () => {
+    const usuario = {
+      id: ID,
+      email: "maria@beco.com",
+      rol: "cliente" as const,
+      clienteId: CLIENTE,
+      secciones: ["resumen" as const, "anuncios" as const],
+    };
+    expect(puedeVerSeccion(usuario, "resumen")).toBe(true);
+    expect(puedeVerSeccion(usuario, "anuncios")).toBe(false);
   });
 
   it("sin fila y fuera de ALLOWED_EMAILS no entra", () => {

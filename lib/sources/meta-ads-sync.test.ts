@@ -130,7 +130,54 @@ const fuenteDe = async (clientId: string) =>
 const AHORA = new Date("2026-11-26T10:00:00Z");
 const DESPUES = new Date("2026-11-27T08:00:00Z");
 
+const alcanceCampanasDe = (clientId: string) =>
+  baseDeDatos
+    .select()
+    .from(schema.metaAdsAlcanceCampana)
+    .where(eq(schema.metaAdsAlcanceCampana.clientId, clientId));
+
+const TIPOS_ESPERADOS = [
+  "historico",
+  ...["7d", "28d", "90d", "este_mes", "mes_pasado"].flatMap((p) => [
+    `${p}:actual`,
+    `${p}:anterior`,
+  ]),
+].sort();
+
 describe("sincronizarMetaAds", () => {
+  it("deduplica los rangos pedidos (este_mes = 28d el día 29) y guarda una fila por tipo", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente, consultas } = fuenteFalsa([], undefined, undefined, {
+      alcanceCampanas: { "111": 5 },
+    });
+    // Ayer = 28 nov: "este_mes" (1-28 nov) coincide con "28d" actual.
+    await sincronizarMetaAds({
+      clientId,
+      fuente,
+      baseDeDatos,
+      ahora: new Date("2026-11-29T10:00:00Z"),
+    });
+
+    const c = consultas[0]!;
+    const campanasPedidas = c.rangosAlcanceCampanas ?? [];
+    const clave = (r: { desde: string; hasta: string }) => `${r.desde}|${r.hasta}`;
+    expect(new Set(c.rangosAlcance.map(clave)).size).toBe(c.rangosAlcance.length);
+    expect(c.rangosAlcance.length).toBeLessThan(11);
+    expect(c.rangosAlcance.length).toBeLessThanOrEqual(12);
+    expect(new Set(campanasPedidas.map(clave)).size).toBe(campanasPedidas.length);
+    expect(campanasPedidas.length).toBeLessThan(5);
+    expect(campanasPedidas.length).toBeLessThanOrEqual(5);
+
+    const alcances = await alcanceDe(clientId);
+    expect(alcances).toHaveLength(11);
+    const porTipo = (t: string) => alcances.find((a) => a.tipo === t)!;
+    expect(clave(porTipo("este_mes:actual"))).toBe(clave(porTipo("28d:actual")));
+    expect(porTipo("este_mes:actual").reach).toBe(porTipo("28d:actual").reach);
+    const campanas = await alcanceCampanasDe(clientId);
+    expect(campanas).toHaveLength(5);
+    expect(campanas.find((a) => a.tipo === "este_mes:actual")?.reach).toBe(5);
+  });
+
   it("primera sincronización: rellena el histórico y guarda las 3 filas de alcance", async () => {
     const clientId = await nuevoCliente();
     const { fuente, consultas } = fuenteFalsa([fila("2026-11-25"), fila("2026-11-26")]);
@@ -142,7 +189,7 @@ describe("sincronizarMetaAds", () => {
     expect(await filasDe(clientId)).toHaveLength(2);
 
     const alcances = await alcanceDe(clientId);
-    expect(alcances.map((a) => a.tipo).sort()).toEqual(["actual", "anterior", "historico"]);
+    expect(alcances.map((a) => a.tipo).sort()).toEqual(TIPOS_ESPERADOS);
     const historico = alcances.find((a) => a.tipo === "historico")!;
     expect(historico).toMatchObject({
       desde: "2025-12-01",
@@ -151,7 +198,7 @@ describe("sincronizarMetaAds", () => {
       currency: "EUR",
     });
     expect(historico.syncedAt.toISOString()).toBe(AHORA.toISOString());
-    expect(alcances.find((a) => a.tipo === "actual")).toMatchObject({
+    expect(alcances.find((a) => a.tipo === "28d:actual")).toMatchObject({
       desde: "2026-10-29",
       hasta: "2026-11-25",
     });
@@ -300,11 +347,6 @@ describe("tabla de campañas", () => {
       .select()
       .from(schema.metaAdsCampaigns)
       .where(eq(schema.metaAdsCampaigns.clientId, clientId));
-  const alcanceCampanasDe = (clientId: string) =>
-    baseDeDatos
-      .select()
-      .from(schema.metaAdsAlcanceCampana)
-      .where(eq(schema.metaAdsAlcanceCampana.clientId, clientId));
 
   it("guarda columnas nuevas de daily, campañas (con moneda) y alcance por campaña (actual)", async () => {
     const clientId = await nuevoCliente();
@@ -314,9 +356,12 @@ describe("tabla de campañas", () => {
     });
     await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA });
 
-    expect(consultas[0]!.rangosAlcanceCampanas).toEqual([
-      { desde: "2026-10-29", hasta: "2026-11-25" },
-    ]);
+    // El actual de cada preset (7d, 28d, 90d, este_mes, mes_pasado), sin repetir.
+    expect(consultas[0]!.rangosAlcanceCampanas).toHaveLength(5);
+    expect(consultas[0]!.rangosAlcanceCampanas).toContainEqual({
+      desde: "2026-10-29",
+      hasta: "2026-11-25",
+    });
     expect((await filasDe(clientId))[0]).toMatchObject({
       clicks: 30,
       landingPageViews: 15,
@@ -343,13 +388,25 @@ describe("tabla de campañas", () => {
         currency: "EUR",
       },
     ]);
-    const alcances = (await alcanceCampanasDe(clientId)).sort((a, b) =>
-      a.campaignId.localeCompare(b.campaignId),
-    );
+    const todas = await alcanceCampanasDe(clientId);
+    const alcances = todas
+      .filter((a) => a.tipo === "28d:actual")
+      .sort((a, b) => a.campaignId.localeCompare(b.campaignId));
     expect(alcances).toMatchObject([
-      { campaignId: "111", tipo: "actual", desde: "2026-10-29", hasta: "2026-11-25", reach: 700 },
-      { campaignId: "222", tipo: "actual", reach: 90 },
+      {
+        campaignId: "111",
+        tipo: "28d:actual",
+        desde: "2026-10-29",
+        hasta: "2026-11-25",
+        reach: 700,
+      },
+      { campaignId: "222", tipo: "28d:actual", reach: 90 },
     ]);
+    // Una fila por (campaña, preset): 5 presets x 2 campañas.
+    expect(todas).toHaveLength(10);
+    expect(new Set(todas.map((a) => a.tipo))).toEqual(
+      new Set(["7d", "28d", "90d", "este_mes", "mes_pasado"].map((p) => `${p}:actual`)),
+    );
   });
 
   it("reemplaza las tablas en cada sync (desaparece lo que Meta ya no devuelve)", async () => {
@@ -373,7 +430,9 @@ describe("tabla de campañas", () => {
       ahora: DESPUES,
     });
     expect(await campanasDe(clientId)).toMatchObject([{ campaignId: "111", status: "archivada" }]);
-    expect(await alcanceCampanasDe(clientId)).toMatchObject([{ campaignId: "111", reach: 800 }]);
+    const guardadas = await alcanceCampanasDe(clientId);
+    expect(guardadas).toHaveLength(5);
+    expect(guardadas.every((a) => a.campaignId === "111" && a.reach === 800)).toBe(true);
   });
 
   it("todo o nada: si falla la transacción no cambian las tablas nuevas", async () => {

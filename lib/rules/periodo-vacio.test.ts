@@ -102,9 +102,9 @@ function resultados() {
     snapshots: { gsc, ga4, geo, metaAds },
     actualizacion: ACT,
     esDemo: false,
-    diasPeriodo: 7,
+    preset: "7d",
   });
-  return { tablero, metrics: calcularMetricas(tablero) };
+  return { tablero, metrics: calcularMetricas(tablero, { geo }) };
 }
 
 describe("periodo actual sin datos y anterior con datos (sync retrasada)", () => {
@@ -114,9 +114,10 @@ describe("periodo actual sin datos y anterior con datos (sync retrasada)", () =>
     expect(tablero.trafico!.kpis.sesiones).toMatchObject({ sinDato: true, variacion: null });
     expect(tablero.geo!.kpis.cuotaDeVoz.sinDato).toBe(true);
     expect(tablero.anuncios!.kpis.gasto.sinDato).toBe(true);
-    expect(tablero.resumen!.kpis.clicsOrganicos.sinDato).toBe(true);
-    expect(tablero.resumen!.kpis.sesionesOrganicas.sinDato).toBe(true);
-    expect(tablero.resumen!.kpis.visibilidadIa.sinDato).toBe(true);
+    for (const g of tablero.resumen!.grupos) {
+      expect(g.conectado).toBe(true);
+      for (const k of g.kpis) expect(k).toMatchObject({ sinDato: true, variacion: null });
+    }
   });
 
   it("las métricas quedan en null y las reglas en sin-datos", () => {
