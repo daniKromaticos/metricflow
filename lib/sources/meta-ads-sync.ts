@@ -1,9 +1,15 @@
 import "server-only";
 
 import { and, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
-import { dataSources, metaAdsAlcance, metaAdsDaily } from "@/db/schema";
+import {
+  dataSources,
+  metaAdsAlcance,
+  metaAdsAlcanceCampana,
+  metaAdsCampaigns,
+  metaAdsDaily,
+} from "@/db/schema";
 import type { FuenteMetaAds } from "@/lib/contracts";
-import { calcularPeriodo, ultimosMeses } from "@/lib/rules/periodos";
+import { calcularPeriodo, hoyEnZona, ultimosMeses } from "@/lib/rules/periodos";
 import { type BaseDeDatos } from "./ga4-sync";
 import type { FuenteMetaAdsExtendida } from "./meta-ads";
 import { ErrorMetaAds } from "./meta-ads-errores";
@@ -48,19 +54,8 @@ export function datosParaLog(error: unknown): {
   };
 }
 
-/** Fecha de hoy (YYYY-MM-DD) en una zona horaria IANA; UTC si la zona no es válida. */
-export function hoyEnZona(ahora: Date, zonaHoraria: string): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: zonaHoraria,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(ahora);
-  } catch {
-    return ahora.toISOString().slice(0, 10);
-  }
-}
+// Vive en lib/rules/periodos (una sola definición de "hoy"); se reexporta por compatibilidad.
+export { hoyEnZona };
 
 /** Serializa las escrituras Meta Ads de un cliente (sincronización y conexión). Dentro de una transacción. */
 export async function bloquearMetaAdsCliente(
@@ -76,7 +71,8 @@ const restarDias = (d: Date, dias: number) => new Date(d.getTime() - dias * 86_4
 /**
  * Descarga de Meta el rango pendiente de un cliente y lo guarda en meta_ads_daily y
  * meta_ads_alcance. Todo o nada: si algo falla no queda nada a medias y el motivo se guarda en
- * data_sources.last_sync_error. "Hoy" se calcula en UTC.
+ * data_sources.last_sync_error. El rango descargado termina hoy en la zona de la cuenta; el
+ * periodo y el alcance exacto usan la zona de la agencia (ZONA_HORARIA_AGENCIA).
  */
 export async function sincronizarMetaAds(opciones: {
   clientId: string;
@@ -152,6 +148,7 @@ export async function sincronizarMetaAds(opciones: {
       desde,
       hasta,
       rangosAlcance: [rangos.historico, rangos.actual, rangos.anterior],
+      rangosAlcanceCampanas: [rangos.actual],
     });
     const alcanceDe = (r: { desde: string; hasta: string }) => {
       const e = snapshot.alcancePorRango.find((x) => x.desde === r.desde && x.hasta === r.hasta);
@@ -238,6 +235,11 @@ export async function sincronizarMetaAds(opciones: {
         purchases: f.compras,
         purchaseValue: f.valorCompras,
         leads: f.leads,
+        clicks: f.clics,
+        landingPageViews: f.visitasPaginaDestino,
+        igProfileVisits: f.visitasPerfilInstagram,
+        results: f.resultados,
+        resultIndicator: f.tipoResultado,
         currency: snapshot.moneda,
         syncedAt: ahora,
       }));
@@ -259,6 +261,40 @@ export async function sincronizarMetaAds(opciones: {
           syncedAt: ahora,
         })),
       );
+
+      // Tabla de campañas: se reemplaza entera, en la misma transacción (todo o nada).
+      await tx.delete(metaAdsCampaigns).where(eq(metaAdsCampaigns.clientId, clientId));
+      if (snapshot.campanas.length > 0) {
+        await tx.insert(metaAdsCampaigns).values(
+          snapshot.campanas.map((c) => ({
+            clientId,
+            campaignId: c.campanaId,
+            name: c.nombre,
+            status: c.estado,
+            budgetType: c.presupuesto.tipo,
+            budgetAmount: c.presupuesto.tipo === "conjuntos" ? null : c.presupuesto.importe,
+            currency: snapshot.moneda,
+            syncedAt: ahora,
+          })),
+        );
+      }
+      await tx.delete(metaAdsAlcanceCampana).where(eq(metaAdsAlcanceCampana.clientId, clientId));
+      const alcancesCampana = snapshot.alcancePorCampana.filter(
+        (a) => a.desde === rangos.actual.desde && a.hasta === rangos.actual.hasta,
+      );
+      if (alcancesCampana.length > 0) {
+        await tx.insert(metaAdsAlcanceCampana).values(
+          alcancesCampana.map((a) => ({
+            clientId,
+            campaignId: a.campanaId,
+            tipo: "actual" as const,
+            desde: a.desde,
+            hasta: a.hasta,
+            reach: a.alcance,
+            syncedAt: ahora,
+          })),
+        );
+      }
 
       await tx
         .update(dataSources)

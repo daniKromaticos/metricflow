@@ -147,3 +147,103 @@ describe("leerSnapshotMetaAds", () => {
     errorSpy.mockRestore();
   });
 });
+
+describe("leerSnapshotMetaAds: tabla de campañas", () => {
+  it("tablas nuevas vacías (cliente sin re-sincronizar): arrays vacíos y columnas por defecto", async () => {
+    const clientId = await nuevoCliente();
+    await sembrar(clientId);
+    const s = (await leerSnapshotMetaAds({ clientId, baseDeDatos }))!.snapshot;
+    expect(s.campanas).toEqual([]);
+    expect(s.alcancePorCampana).toEqual([]);
+    expect(s.filas[0]).toMatchObject({
+      clics: 0,
+      visitasPaginaDestino: 0,
+      visitasPerfilInstagram: 0,
+      resultados: 0,
+      tipoResultado: "",
+    });
+  });
+
+  it("mapea las columnas nuevas de daily, las campañas y el alcance por campaña", async () => {
+    const clientId = await nuevoCliente();
+    await sembrar(clientId);
+    await baseDeDatos
+      .update(schema.metaAdsDaily)
+      .set({
+        clicks: 9,
+        landingPageViews: 4,
+        igProfileVisits: 2,
+        results: 7.5,
+        resultIndicator: "profile_visit_view",
+      })
+      .where(eq(schema.metaAdsDaily.clientId, clientId));
+    await baseDeDatos.insert(schema.metaAdsCampaigns).values([
+      {
+        clientId,
+        campaignId: "222",
+        name: "Dos",
+        status: "en_pausa",
+        budgetType: "total",
+        budgetAmount: 1000,
+        currency: "USD",
+        syncedAt: SYNC,
+      },
+      {
+        clientId,
+        campaignId: "111",
+        name: "Una",
+        status: "activa",
+        budgetType: "diario",
+        budgetAmount: 25.5,
+        currency: "USD",
+        syncedAt: SYNC,
+      },
+      {
+        clientId,
+        campaignId: "333",
+        name: "Tres",
+        status: "otro",
+        budgetType: "conjuntos",
+        budgetAmount: null,
+        currency: "USD",
+        syncedAt: SYNC,
+      },
+    ]);
+    await baseDeDatos.insert(schema.metaAdsAlcanceCampana).values({
+      clientId,
+      campaignId: "111",
+      tipo: "actual",
+      desde: "2026-10-29",
+      hasta: "2026-11-25",
+      reach: 700,
+      syncedAt: SYNC,
+    });
+
+    const s = (await leerSnapshotMetaAds({ clientId, baseDeDatos }))!.snapshot;
+    expect(s.filas[0]).toMatchObject({
+      clics: 9,
+      visitasPaginaDestino: 4,
+      visitasPerfilInstagram: 2,
+      resultados: 7.5,
+      tipoResultado: "profile_visit_view",
+    });
+    expect(s.campanas).toEqual([
+      {
+        campanaId: "111",
+        nombre: "Una",
+        estado: "activa",
+        presupuesto: { tipo: "diario", importe: 25.5 },
+      },
+      {
+        campanaId: "222",
+        nombre: "Dos",
+        estado: "en_pausa",
+        presupuesto: { tipo: "total", importe: 1000 },
+      },
+      { campanaId: "333", nombre: "Tres", estado: "otro", presupuesto: { tipo: "conjuntos" } },
+    ]);
+    expect(s.alcancePorCampana).toEqual([
+      { campanaId: "111", desde: "2026-10-29", hasta: "2026-11-25", alcance: 700 },
+    ]);
+  });
+});

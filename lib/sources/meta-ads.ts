@@ -6,6 +6,10 @@ import {
   MetaAdsConsulta,
   type MetaAdsFilaDiaria,
   MetaAdsSnapshot,
+  type MetaAlcanceCampana,
+  type MetaCampana,
+  type MetaEstadoCampana,
+  type MetaPresupuesto,
   MetaCuentaId,
   MetaCuentaPublicitaria,
 } from "@/lib/contracts";
@@ -26,6 +30,31 @@ const MS_DIA = 86_400_000;
 const ACCION_COMPRA = "purchase";
 const ACCION_COMPRA_PIXEL = "offsite_conversion.fb_pixel_purchase";
 const ACCION_LEAD = "lead";
+/**
+ * Visitas a la página de destino. "omni_landing_page_view" es la MISMA conversión duplicada
+ * (omnicanal): no se suma con esta.
+ */
+const ACCION_VISITA_DESTINO = "landing_page_view";
+
+/**
+ * Monedas sin decimales (offset 1 en la tabla de monedas de Meta): sus importes (presupuestos)
+ * llegan ya en unidades enteras, no en céntimos. El resto llega en la unidad menor (÷100).
+ * Lista recordada por el equipo, SIN VERIFICAR contra la documentación oficial de Meta
+ * (developers.facebook.com, "Currency offset"). Si aparece una moneda más, añadirla aquí y en su test.
+ */
+export const MONEDAS_SIN_DECIMALES: ReadonlySet<string> = new Set([
+  "JPY",
+  "KRW",
+  "CLP",
+  "COP",
+  "CRC",
+  "VND",
+  "IDR",
+  "TWD",
+  "HUF",
+  "ISK",
+  "PYG",
+]);
 
 type Accion = { action_type?: string; value?: string };
 type FilaInsights = {
@@ -39,6 +68,16 @@ type FilaInsights = {
   inline_link_clicks?: string;
   actions?: Accion[];
   action_values?: Accion[];
+  clicks?: string;
+  instagram_profile_visits?: string;
+  results?: { indicator?: string; values?: { value?: string }[] }[];
+};
+type CampanaMeta = {
+  id?: string;
+  name?: string;
+  effective_status?: string;
+  daily_budget?: string;
+  lifetime_budget?: string;
 };
 type Pagina<T> = { data?: T[]; paging?: { next?: string } };
 
@@ -58,7 +97,52 @@ function valorDeCompra(lista: Accion[] | undefined): number {
 const valorDeAccion = (lista: Accion[] | undefined, tipo: string): number =>
   num(lista?.find((a) => a.action_type === tipo)?.value);
 
+/** results[0]: valor de values[0] e indicador. Sin valor (ausente o vacío) = 0 y "". */
+function resultadoDe(resultados: FilaInsights["results"]): { valor: number; indicador: string } {
+  const primero = resultados?.[0];
+  const valor = primero?.values?.[0]?.value;
+  if (valor === undefined || valor === null || valor === "") return { valor: 0, indicador: "" };
+  return { valor: Number(valor), indicador: primero?.indicator ?? "" };
+}
+
+const ESTADOS: Record<string, MetaEstadoCampana> = {
+  ACTIVE: "activa",
+  PAUSED: "en_pausa",
+  CAMPAIGN_PAUSED: "en_pausa",
+  ARCHIVED: "archivada",
+  DELETED: "archivada",
+  WITH_ISSUES: "con_problemas",
+  DISAPPROVED: "con_problemas",
+};
+
+/** Convierte un importe de Meta (string en unidad menor) a unidades de la moneda. */
+export function importeDeMeta(valor: string | undefined, moneda: string): number {
+  const n = num(valor);
+  return MONEDAS_SIN_DECIMALES.has(moneda) ? n : n / 100;
+}
+
+/** null (con aviso sin datos de Meta) si la campaña no trae un id válido. */
+export function mapearCampana(c: CampanaMeta, moneda: string): MetaCampana | null {
+  if (!/^\d{1,30}$/.test(c.id ?? "")) {
+    console.warn("[meta-ads] campaña sin id descartada");
+    return null;
+  }
+  const diario = importeDeMeta(c.daily_budget, moneda);
+  const total = importeDeMeta(c.lifetime_budget, moneda);
+  let presupuesto: MetaPresupuesto;
+  if (diario > 0) presupuesto = { tipo: "diario", importe: diario };
+  else if (total > 0) presupuesto = { tipo: "total", importe: total };
+  else presupuesto = { tipo: "conjuntos" };
+  return {
+    campanaId: c.id ?? "",
+    nombre: c.name ?? "",
+    estado: ESTADOS[c.effective_status ?? ""] ?? "otro",
+    presupuesto,
+  };
+}
+
 export function mapearFila(f: FilaInsights): MetaAdsFilaDiaria {
+  const resultado = resultadoDe(f.results);
   return {
     fecha: f.date_start ?? "",
     campanaId: f.campaign_id ?? "",
@@ -71,6 +155,11 @@ export function mapearFila(f: FilaInsights): MetaAdsFilaDiaria {
     compras: valorDeCompra(f.actions),
     valorCompras: valorDeCompra(f.action_values),
     leads: valorDeAccion(f.actions, ACCION_LEAD),
+    clics: num(f.clicks),
+    visitasPaginaDestino: valorDeAccion(f.actions, ACCION_VISITA_DESTINO),
+    visitasPerfilInstagram: num(f.instagram_profile_visits),
+    resultados: resultado.valor,
+    tipoResultado: resultado.indicador,
   };
 }
 
@@ -91,6 +180,11 @@ export function agruparDuplicadas(filas: MetaAdsFilaDiaria[]): MetaAdsFilaDiaria
     previa.compras += f.compras;
     previa.valorCompras += f.valorCompras;
     previa.leads += f.leads;
+    previa.clics += f.clics;
+    previa.visitasPaginaDestino += f.visitasPaginaDestino;
+    previa.visitasPerfilInstagram += f.visitasPerfilInstagram;
+    previa.resultados += f.resultados;
+    if (!previa.tipoResultado) previa.tipoResultado = f.tipoResultado;
   }
   return [...mapa.values()];
 }
@@ -207,6 +301,33 @@ export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
     return num(filas[0]?.reach);
   }
 
+  /** Alcance exacto por campaña en un rango (sin time_increment: el diario nunca se suma). */
+  async function alcancePorCampanaDe(
+    cuenta: string,
+    desde: string,
+    hasta: string,
+  ): Promise<MetaAlcanceCampana[]> {
+    const filas = await pedirTodo<{ campaign_id?: string; reach?: string }>(
+      construir(`/act_${cuenta}/insights`, {
+        level: "campaign",
+        fields: "campaign_id,reach",
+        time_range: rango(desde, hasta),
+        limit: "500",
+      }),
+    );
+    const porCampana = new Map<string, MetaAlcanceCampana>();
+    for (const f of filas) {
+      if (!f.campaign_id || porCampana.has(f.campaign_id)) continue;
+      porCampana.set(f.campaign_id, {
+        campanaId: f.campaign_id,
+        desde,
+        hasta,
+        alcance: num(f.reach),
+      });
+    }
+    return [...porCampana.values()];
+  }
+
   return {
     async obtenerCuenta(cuentaId) {
       const cuenta = MetaCuentaId.safeParse(cuentaId);
@@ -264,49 +385,70 @@ export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
       }
       const cuenta = consulta.cuentaId;
       try {
-        const [cuentaInfo, filasInsights, alcances] = await Promise.all([
-          pedir<{ currency?: string; timezone_name?: string }>(
-            construir(`/act_${cuenta}`, { fields: "currency,timezone_name" }),
-          ),
-          // Secuencial: tramos de 90 días para no pedir demasiado a Meta de una vez.
-          (async () => {
-            const filas: FilaInsights[] = [];
-            for (const t of partirRango(consulta.desde, consulta.hasta)) {
-              filas.push(
-                ...(await pedirTodo<FilaInsights>(
-                  construir(`/act_${cuenta}/insights`, {
-                    level: "campaign",
-                    time_increment: "1",
-                    time_range: rango(t.desde, t.hasta),
-                    fields:
-                      "campaign_id,campaign_name,objective,spend,impressions,reach,inline_link_clicks,actions,action_values",
-                    limit: "500",
-                  }),
-                )),
-              );
-            }
-            return filas;
-          })(),
-          // Sin repetir: no se pide dos veces el mismo desde/hasta.
-          Promise.all(
-            [
-              ...new Map(
-                [{ desde: consulta.desde, hasta: consulta.hasta }, ...consulta.rangosAlcance].map(
-                  (r) => [`${r.desde}|${r.hasta}`, { desde: r.desde, hasta: r.hasta }] as const,
-                ),
-              ).values(),
-            ].map(async (r) => ({ ...r, alcance: await alcanceDe(cuenta, r.desde, r.hasta) })),
-          ),
-        ]);
+        const [cuentaInfo, filasInsights, alcances, campanasMeta, alcancesCampana] =
+          await Promise.all([
+            pedir<{ currency?: string; timezone_name?: string }>(
+              construir(`/act_${cuenta}`, { fields: "currency,timezone_name" }),
+            ),
+            // Secuencial: tramos de 90 días para no pedir demasiado a Meta de una vez.
+            (async () => {
+              const filas: FilaInsights[] = [];
+              for (const t of partirRango(consulta.desde, consulta.hasta)) {
+                filas.push(
+                  ...(await pedirTodo<FilaInsights>(
+                    construir(`/act_${cuenta}/insights`, {
+                      level: "campaign",
+                      time_increment: "1",
+                      time_range: rango(t.desde, t.hasta),
+                      fields:
+                        "campaign_id,campaign_name,objective,spend,impressions,reach,inline_link_clicks,actions,action_values,clicks,instagram_profile_visits,results",
+                      limit: "500",
+                    }),
+                  )),
+                );
+              }
+              return filas;
+            })(),
+            // Sin repetir: no se pide dos veces el mismo desde/hasta.
+            Promise.all(
+              [
+                ...new Map(
+                  [{ desde: consulta.desde, hasta: consulta.hasta }, ...consulta.rangosAlcance].map(
+                    (r) => [`${r.desde}|${r.hasta}`, { desde: r.desde, hasta: r.hasta }] as const,
+                  ),
+                ).values(),
+              ].map(async (r) => ({ ...r, alcance: await alcanceDe(cuenta, r.desde, r.hasta) })),
+            ),
+            pedirTodo<CampanaMeta>(
+              construir(`/act_${cuenta}/campaigns`, {
+                fields: "id,name,effective_status,daily_budget,lifetime_budget",
+                limit: "100",
+              }),
+            ),
+            Promise.all(
+              [
+                ...new Map(
+                  (consulta.rangosAlcanceCampanas ?? []).map(
+                    (r) => [`${r.desde}|${r.hasta}`, { desde: r.desde, hasta: r.hasta }] as const,
+                  ),
+                ).values(),
+              ].map((r) => alcancePorCampanaDe(cuenta, r.desde, r.hasta)),
+            ),
+          ]);
+        const moneda = cuentaInfo.currency ?? "";
 
         return MetaAdsSnapshot.parse({
           cuentaId: cuenta,
-          moneda: cuentaInfo.currency ?? "",
+          moneda,
           zonaHoraria: cuentaInfo.timezone_name ?? "",
           desde: consulta.desde,
           hasta: consulta.hasta,
           filas: agruparDuplicadas(filasInsights.map(mapearFila)),
           alcancePorRango: alcances,
+          campanas: campanasMeta
+            .map((c) => mapearCampana(c, moneda))
+            .filter((c): c is MetaCampana => c !== null),
+          alcancePorCampana: alcancesCampana.flat(),
           obtenidoEn: new Date().toISOString(),
         });
       } catch (error) {

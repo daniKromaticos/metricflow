@@ -33,3 +33,8 @@ Formato: `AAAA-MM-DD · T-xx · agente · qué se hizo`
 - 2026-11-27 · T-70 · orquestador · Quitado 'use cache' del tablero (consultas colgadas en ClientRead → 57014) y staleTimes; refresh() en las Server Actions que cambian datos; reintento de la lectura del DAL ante errores de conexión; suppressHydrationWarning en html/body por extensiones del navegador.
 - 2026-11-28 · — · orquestador · feat/branding (PR #12 sobre #11): 0b1c8ed marca, logos, migración 0008, pooler, reintento DAL; ae098c9 última conexión, navbar, menú de cuenta.
 2026-11-28 · — · orquestador · Rama feat/toasts-minimalistas, commit 897e1cb: toasts sonner unstyled con tokens de marca (color solo en icono, sin richColors), PR #16 a dev.
+2026-11-28 · T-12c · orquestador · Rama fix/invitacion-y-zona-horaria, PR #18: ede0b5e desbloquea la cuenta de Auth al volver a invitar; 592f9c9 periodo en zona de la agencia (America/Caracas).
+- 2026-11-29 · T-30 · rules-dev · Contratos, 12 reglas y revisión con 2 blockers corregidos en feat/reglas; gate verde, 764 tests.
+- 2026-11-30 · T-30 · orquestador · Rama feat/reglas, PR #19 a dev: 81fa24e métricas, catálogo de 12 reglas, evaluación y KPI sinDato; 9c3238f docs. Gate verde (764 tests).
+- 2026-11-30 · T-63 · usuario · Meta configurada: token del usuario del sistema y cuenta publicitaria de Beco asignada; Conexiones → Meta Ads funcionando.
+- 2026-11-30 · T-65/T-66/T-67 · orquestador · Rama feat/tabla-campanas (apilada sobre feat/reglas): tabla de campañas estilo Administrador de anuncios; spike T-65a contra la API real; revisión de código con 1 🔴 (relleno histórico) y 5 🟡 corregidos; gate verde, 850 tests. Sin commit todavía.

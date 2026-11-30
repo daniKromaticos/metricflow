@@ -541,9 +541,16 @@ describe("construirTablero: anuncios", () => {
         compras: 2,
         valorCompras: 100,
         leads: 0,
+        clics: 30,
+        visitasPaginaDestino: 0,
+        visitasPerfilInstagram: 0,
+        resultados: 0,
+        tipoResultado: "",
       },
     ],
     alcancePorRango: [],
+    campanas: [],
+    alcancePorCampana: [],
     obtenidoEn: OBTENIDO,
   };
 

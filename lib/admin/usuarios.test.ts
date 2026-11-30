@@ -30,7 +30,7 @@ beforeAll(async () => {
     CREATE SCHEMA vault;
     CREATE TABLE vault.secrets (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), secret text NOT NULL);
     CREATE SCHEMA auth;
-    CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz, raw_app_meta_data jsonb, last_sign_in_at timestamptz);
+    CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz, raw_app_meta_data jsonb, last_sign_in_at timestamptz, banned_until timestamptz);
   `);
   await migrate(baseDeDatos, { migrationsFolder: join(__dirname, "../../db/migrations") });
 });
@@ -194,6 +194,74 @@ describe("invitarUsuario", () => {
     expect(r).toEqual({ id: previo, correoEnviado: false, vinculada: true });
     expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
     expect((await fila(previo))?.rol).toBe("admin");
+    expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("cuenta existente bloqueada (desactivada y luego borrada): la desbloquea al vincular", async () => {
+    const previo = uuid();
+    await pg.exec(
+      `INSERT INTO auth.users (id, email, email_confirmed_at, raw_app_meta_data, banned_until) VALUES ('${previo}', 'baneada@agencia.com', now(), '{"provider":"email","providers":["email"]}', now() + interval '100 years')`,
+    );
+    const { admin } = authFalso();
+    const r = await invitarUsuario(
+      baseDeDatos,
+      admin,
+      { email: "baneada@agencia.com", rol: "equipo" },
+      ctx,
+    );
+    expect(r).toEqual({ id: previo, correoEnviado: false, vinculada: true });
+    expect(admin.auth.admin.updateUserById).toHaveBeenCalledWith(previo, { ban_duration: "none" });
+    expect((await fila(previo))?.activo).toBe(true);
+  });
+
+  it("ban caducado: vincula sin tocar el ban", async () => {
+    const previo = uuid();
+    await pg.exec(
+      `INSERT INTO auth.users (id, email, email_confirmed_at, raw_app_meta_data, banned_until) VALUES ('${previo}', 'ban-viejo@agencia.com', now(), '{"provider":"email","providers":["email"]}', now() - interval '1 day')`,
+    );
+    const { admin } = authFalso();
+    await invitarUsuario(
+      baseDeDatos,
+      admin,
+      { email: "ban-viejo@agencia.com", rol: "equipo" },
+      ctx,
+    );
+    expect(admin.auth.admin.updateUserById).not.toHaveBeenCalled();
+  });
+
+  it("si no se puede desbloquear, no crea la fila", async () => {
+    const previo = uuid();
+    await pg.exec(
+      `INSERT INTO auth.users (id, email, email_confirmed_at, raw_app_meta_data, banned_until) VALUES ('${previo}', 'sin-desbloqueo@agencia.com', now(), '{"provider":"email","providers":["email"]}', now() + interval '100 years')`,
+    );
+    const { admin } = authFalso({ actualizar: async () => ({ error: { code: "unexpected" } }) });
+    await expect(
+      invitarUsuario(
+        baseDeDatos,
+        admin,
+        { email: "sin-desbloqueo@agencia.com", rol: "equipo" },
+        ctx,
+      ),
+    ).rejects.toThrow(/No se pudo completar/);
+    expect(await fila(previo)).toBeUndefined();
+  });
+
+  it("si el insert falla tras desbloquear, vuelve a bloquear la cuenta", async () => {
+    // La fila ya existe con otro email y el mismo id: el insert falla por clave primaria.
+    const previo = await crearUsuario("ocupa-id@agencia.com");
+    await pg.exec(
+      `INSERT INTO auth.users (id, email, email_confirmed_at, raw_app_meta_data, banned_until) VALUES ('${previo}', 'rebloqueo@agencia.com', now(), '{"provider":"email","providers":["email"]}', now() + interval '100 years')`,
+    );
+    const { admin } = authFalso();
+    await expect(
+      invitarUsuario(baseDeDatos, admin, { email: "rebloqueo@agencia.com", rol: "equipo" }, ctx),
+    ).rejects.toThrow(/No se pudo guardar/);
+    expect(admin.auth.admin.updateUserById).toHaveBeenNthCalledWith(1, previo, {
+      ban_duration: "none",
+    });
+    expect(admin.auth.admin.updateUserById).toHaveBeenNthCalledWith(2, previo, {
+      ban_duration: "876000h",
+    });
     expect(admin.auth.admin.deleteUser).not.toHaveBeenCalled();
   });
 
