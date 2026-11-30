@@ -9,6 +9,7 @@ import {
 import type { TableroCliente } from "@/lib/contracts";
 import { Barras } from "./barras";
 import { formatearDuracion, formatearEntero, formatearPorcentaje } from "./formato";
+import { EmbudoEcommerce } from "./embudo-ecommerce";
 import { GraficosEvolucion } from "./graficos-evolucion";
 import { EncabezadoSeccion, Panel, SeccionSinConectar, SinDatos } from "./seccion";
 import { RejillaKpis } from "./tarjeta-kpi";
@@ -53,6 +54,7 @@ export function SeccionTrafico({
           k.ingresos,
         ]}
       />
+      <EmbudoEcommerce kpis={k} moneda={trafico.moneda} />
       <GraficosEvolucion
         series={trafico.evolucion}
         mesParcial={periodo.mesParcial}
@@ -84,7 +86,15 @@ export function SeccionTrafico({
           className="lg:col-span-3"
         >
           {trafico.paginas.length === 0 ? (
-            <SinDatos />
+            <SinDatos
+              texto={
+                periodo.personalizado
+                  ? "Las páginas más visitadas solo están disponibles para los últimos 28 días; elige ese periodo para verlas."
+                  : periodo.preset && periodo.preset !== "28d"
+                    ? "Las páginas más visitadas solo están disponibles para los últimos 28 días."
+                    : undefined
+              }
+            />
           ) : (
             <Table>
               <caption className="sr-only">Páginas más visitadas</caption>

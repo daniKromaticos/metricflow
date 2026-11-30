@@ -1,21 +1,34 @@
 import { Suspense } from "react";
+import { TransicionSeccion } from "@/components/tablero/transicion-seccion";
 import { Aparicion } from "@/components/tablero/aparicion";
 import { SeccionCargando } from "@/components/tablero/seccion";
 import { SeccionGeo } from "@/components/tablero/seccion-geo";
-import { cargarSeccion } from "../datos";
+import { cargarSeleccion, cargarSeccion, type ParametrosBusqueda } from "../datos";
 
 export const metadata = { title: "GEO · MetricFlow" };
 
-export default function PaginaGeo({ params }: PageProps<"/clientes/[slug]/geo">) {
+export default function PaginaGeo({ params, searchParams }: PageProps<"/clientes/[slug]/geo">) {
   return (
-    <Suspense fallback={<SeccionCargando />}>
-      <Contenido params={params} />
-    </Suspense>
+    <TransicionSeccion>
+      <Suspense fallback={<SeccionCargando />}>
+        <Contenido params={params} searchParams={searchParams} />
+      </Suspense>
+    </TransicionSeccion>
   );
 }
 
-async function Contenido({ params }: { params: Promise<{ slug: string }> }) {
-  const { tablero, puedeConectar } = await cargarSeccion(params, "geo");
+async function Contenido({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: ParametrosBusqueda;
+}) {
+  const { tablero, puedeConectar } = await cargarSeccion(
+    params,
+    "geo",
+    await cargarSeleccion(searchParams),
+  );
   return (
     <Aparicion>
       <SeccionGeo tablero={tablero} puedeConectar={puedeConectar} />

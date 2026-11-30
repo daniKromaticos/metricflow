@@ -1,0 +1,1 @@
+ALTER TABLE "usuarios" ADD COLUMN "tour_visto_en" timestamp with time zone;

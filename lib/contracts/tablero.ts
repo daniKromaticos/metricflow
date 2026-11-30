@@ -46,6 +46,12 @@ export const Kpi = z.object({
    * muestra "—" en vez de `valor` (que vale 0) y no muestra variación.
    */
   sinDato: z.boolean().optional(),
+  /**
+   * true si `valor` (o `anterior`) es una ESTIMACIÓN: cifras no sumables (usuarios de GA4,
+   * alcance de Meta) en un rango sin total exacto guardado, p. ej. un periodo personalizado.
+   * La UI lo marca "aprox.".
+   */
+  aproximado: z.boolean().optional(),
 });
 export type Kpi = z.infer<typeof Kpi>;
 
@@ -61,9 +67,46 @@ export const SerieMensual = z.object({
 });
 export type SerieMensual = z.infer<typeof SerieMensual>;
 
-/** Periodo actual y el anterior de igual duración inmediatamente previo. */
+/**
+ * Periodos que se pueden elegir en el filtro global del tablero (afecta a GA4 y Meta Ads).
+ * Todos terminan AYER en la zona de la agencia (hoy está incompleto):
+ * - "7d" | "28d" | "90d": los N días que terminan ayer; anterior = los N días justo antes.
+ * - "este_mes": del día 1 del mes de ayer hasta ayer; anterior = los mismos días (1..N) del
+ *   mes previo, recortados a su último día.
+ * - "mes_pasado": el mes completo anterior al de ayer; anterior = el mes completo previo.
+ * Las cifras no sumables (usuarios de GA4, alcance de Meta) se piden EXACTAS en cada
+ * sincronización para el actual y el anterior de cada preset.
+ */
+export const PresetPeriodo = z.enum(["7d", "28d", "90d", "este_mes", "mes_pasado"]);
+export type PresetPeriodo = z.infer<typeof PresetPeriodo>;
+export const PRESET_POR_DEFECTO: PresetPeriodo = "28d";
+
+/**
+ * Periodo elegido en el filtro global: un preset (cifras exactas) o un rango personalizado
+ * del calendario (?desde=&hasta=). lib/rules normaliza el personalizado para que nunca dé
+ * error: recorta a [limites.minimo, limites.maximo] (máximo = ayer), invierte desde/hasta si
+ * vienen al revés y el anterior es el mismo número de días justo antes. Si no se puede
+ * normalizar (fechas inválidas), se usa el preset por defecto.
+ */
+export const SeleccionPeriodo = z.discriminatedUnion("tipo", [
+  z.object({ tipo: z.literal("preset"), preset: PresetPeriodo }),
+  z.object({ tipo: z.literal("personalizado"), desde: fecha, hasta: fecha }),
+]);
+export type SeleccionPeriodo = z.infer<typeof SeleccionPeriodo>;
+
+/** Fechas elegibles en el calendario: lo que cubre el histórico sincronizado, hasta ayer. */
+export const LimitesPeriodo = z
+  .object({ minimo: fecha, maximo: fecha })
+  .refine((l) => l.minimo <= l.maximo, { message: "minimo debe ser ≤ maximo" });
+export type LimitesPeriodo = z.infer<typeof LimitesPeriodo>;
+
+/** Periodo actual y el anterior (de igual duración salvo en los presets de mes). */
 export const PeriodoComparado = z
   .object({
+    /** Preset que lo generó. Opcional para productores previos (ausente = "28d"). */
+    preset: PresetPeriodo.optional(),
+    /** true si es un rango personalizado del calendario (entonces `preset` va ausente). */
+    personalizado: z.boolean().optional(),
     desde: fecha,
     hasta: fecha,
     anteriorDesde: fecha,
@@ -87,22 +130,43 @@ export const ActualizacionFuentes = z.object({
   metaAds: z.iso.datetime().nullable().optional(),
 });
 
-// ---------- 1. Resumen SEO & GEO ----------
+// ---------- 1. Resumen (la vista del cliente) ----------
+
+/**
+ * El Resumen es la ÚNICA sección que ve el rol cliente (DECISIONES 2026-11-30): KPIs del
+ * periodo elegido agrupados por fuente. La agencia ve todos los grupos y KPIs; al cliente
+ * lib/tablero.ts le quita los KPIs sin dato o con valor 0, los grupos que se quedan vacíos o
+ * sin conectar y la evolución mensual.
+ */
+export const ClaveGrupoResumen = z.enum(["anuncios", "trafico", "ecommerce", "seo"]);
+export type ClaveGrupoResumen = z.infer<typeof ClaveGrupoResumen>;
+
+/** Kpi con clave estable dentro de su grupo (la UI la usa como key y en tests). */
+export const KpiResumen = Kpi.extend({ clave: z.string().min(1).max(50) });
+export type KpiResumen = z.infer<typeof KpiResumen>;
+
+export const GrupoResumen = z.object({
+  clave: ClaveGrupoResumen,
+  /** "Anuncios (Meta Ads)", "Tráfico web (GA4)", "Posicionamiento en Google". */
+  titulo: z.string().min(1),
+  /** Moneda (ISO 4217) para los KPIs con formato "moneda"; null si el grupo no tiene. */
+  moneda: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .nullable(),
+  /** false si la fuente no está conectada o no se ha sincronizado (KPIs vacíos). */
+  conectado: z.boolean(),
+  kpis: z.array(KpiResumen).max(12),
+});
+export type GrupoResumen = z.infer<typeof GrupoResumen>;
 
 export const SeccionResumen = z.object({
-  kpis: z.object({
-    clicsOrganicos: Kpi,
-    impresiones: Kpi,
-    posicionMedia: Kpi,
-    ctr: Kpi,
-    usuariosOrganicos: Kpi,
-    sesionesOrganicas: Kpi,
-    /** % de respuestas monitoreadas de IA que mencionan al cliente (0..1). */
-    visibilidadIa: Kpi,
-  }),
-  /** Series: clics, impresiones, sesiones orgánicas y visibilidad en IA por mes. */
+  /** Orden fijo: anuncios, trafico, ecommerce, seo (al cliente pueden faltarle grupos). */
+  grupos: z.array(GrupoResumen).max(4),
+  /** Series mensuales (solo agencia; al cliente le llega vacía). */
   evolucion: z.array(SerieMensual),
 });
+export type SeccionResumen = z.infer<typeof SeccionResumen>;
 
 // ---------- 2. Posicionamiento en Google (Search Console) ----------
 
@@ -173,6 +237,13 @@ export const SeccionTrafico = z.object({
     tiempoInteraccionMedio: Kpi,
     conversiones: Kpi,
     ingresos: Kpi,
+    /** Embudo de ecommerce (eventos de GA4). tasaConversion = compras / sesiones (0..1). */
+    vistasProducto: Kpi,
+    agregadosCarrito: Kpi,
+    agregadosFavoritos: Kpi,
+    iniciosCheckout: Kpi,
+    compras: Kpi,
+    tasaConversion: Kpi,
   }),
   evolucion: z.array(SerieMensual),
   canales: z.array(
@@ -405,9 +476,10 @@ export const TableroCliente = z.object({
     logoVersion: z.string().nullable().optional(),
   }),
   periodo: PeriodoComparado,
+  /** Fechas elegibles en el calendario. Opcional para productores previos. */
+  limitesPeriodo: LimitesPeriodo.optional(),
   actualizacion: ActualizacionFuentes,
   /** Cada sección es null si su fuente no está conectada para el cliente. */
-  /** null si el usuario no tiene permiso para el Resumen (lib/tablero.ts lo recorta). */
   resumen: SeccionResumen.nullable(),
   seo: SeccionSeo.nullable(),
   trafico: SeccionTrafico.nullable(),

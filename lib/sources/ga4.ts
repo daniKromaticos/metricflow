@@ -127,6 +127,11 @@ function mapearFila(fila: FilaGoogle): Ga4FilaDiaria {
     eventosClave: num(m[4]),
     transacciones: num(m[5]),
     ingresos: num(m[6]),
+    // El embudo llega de un informe aparte (ver EVENTOS_EMBUDO) y se fusiona después.
+    vistasProducto: 0,
+    agregadosCarrito: 0,
+    agregadosFavoritos: 0,
+    iniciosCheckout: 0,
     tiempoInteraccionSeg: num(m[7]),
   };
 }
@@ -165,7 +170,60 @@ export function agruparDuplicadas(filas: Ga4FilaDiaria[]): Ga4FilaDiaria[] {
     previa.eventosClave += f.eventosClave;
     previa.transacciones += f.transacciones;
     previa.ingresos += f.ingresos;
+    previa.vistasProducto += f.vistasProducto;
+    previa.agregadosCarrito += f.agregadosCarrito;
+    previa.agregadosFavoritos += f.agregadosFavoritos;
+    previa.iniciosCheckout += f.iniciosCheckout;
     previa.tiempoInteraccionSeg += f.tiempoInteraccionSeg;
+  }
+  return [...mapa.values()];
+}
+
+/**
+ * Embudo de ecommerce. Vía elegida: UN informe aparte con eventCount por eventName (date × canal ×
+ * campaña × eventName) filtrado a los 4 eventos, en vez de añadir addToCarts/checkouts al informe
+ * principal. Motivos: (1) la semántica es exactamente el recuento de eventos para los 4 (view_item
+ * y add_to_wishlist no tienen métrica propia con esa garantía); (2) si una dimensión de sesión fuese
+ * incompatible con una métrica de ecommerce no se rompería el informe principal; (3) una sola
+ * métrica (eventCount) para todo el embudo. Un evento que la propiedad no envía no aparece: vale 0.
+ */
+export const EVENTOS_EMBUDO: Record<
+  string,
+  "vistasProducto" | "agregadosCarrito" | "agregadosFavoritos" | "iniciosCheckout"
+> = {
+  view_item: "vistasProducto",
+  add_to_cart: "agregadosCarrito",
+  add_to_wishlist: "agregadosFavoritos",
+  begin_checkout: "iniciosCheckout",
+};
+
+const claveFila = (fecha: string, canal: string, campana: string) =>
+  JSON.stringify([fecha, canal, campana]);
+
+/**
+ * Fusiona el embudo (filas del informe de eventos: date, canal, campaña, eventName | eventCount)
+ * en las filas diarias por clave día × canal × campaña. Una clave que solo aparece en el informe
+ * de eventos entra con el resto de métricas a 0. Eventos desconocidos se ignoran.
+ */
+export function fusionarEmbudo(filas: Ga4FilaDiaria[], eventos: FilaGoogle[]): Ga4FilaDiaria[] {
+  const mapa = new Map<string, Ga4FilaDiaria>();
+  for (const f of filas) mapa.set(claveFila(f.fecha, f.canal, f.campana), f);
+  for (const e of eventos) {
+    const d = e.dimensionValues ?? [];
+    const campo = EVENTOS_EMBUDO[d[3]?.value ?? ""];
+    if (!campo) continue;
+    const fecha = fechaIso(d[0]?.value ?? "");
+    const canal = d[1]?.value || "(not set)";
+    const campana = d[2]?.value || "(not set)";
+    const clave = claveFila(fecha, canal, campana);
+    let fila = mapa.get(clave);
+    if (!fila) {
+      fila = mapearFila({
+        dimensionValues: [{ value: fecha }, { value: canal }, { value: campana }],
+      });
+      mapa.set(clave, fila);
+    }
+    fila[campo] += num(e.metricValues?.[0]);
   }
   return [...mapa.values()];
 }
@@ -173,17 +231,17 @@ export function agruparDuplicadas(filas: Ga4FilaDiaria[]): Ga4FilaDiaria[] {
 /** Rangos y propiedad para los totales exactos del tablero. */
 export type ConsultaTotalesGa4 = {
   propiedadId: string;
-  historico: Ga4Rango;
-  actual: Ga4Rango;
-  anterior: Ga4Rango;
+  /** Rangos distintos de los que se quieren usuarios exactos (sin repetir). */
+  rangos: Ga4Rango[];
+  /** Rango del que se piden las páginas top. */
+  rangoPaginas: Ga4Rango;
 };
 
 export type TotalesGa4 = {
   zonaHoraria: string;
-  historico: Ga4UsuariosRango;
-  actual: Ga4UsuariosRango;
-  anterior: Ga4UsuariosRango;
-  /** Páginas top (máx. 100) del rango `actual`. */
+  /** Un elemento por rango pedido, en el mismo orden. */
+  usuarios: Ga4UsuariosRango[];
+  /** Páginas top (máx. 100) de `rangoPaginas`. */
   paginas: Ga4Pagina[];
 };
 
@@ -194,9 +252,23 @@ export interface FuenteGa4Extendida extends FuenteGa4 {
 
 const CANAL_ORGANICO = "Organic Search";
 
+/**
+ * dateRanges por informe. La referencia REST no fija el tope; GA4 admite 4 por petición (dato
+ * recordado, sin verificar en la documentación): se usa como tope conservador.
+ */
+export const MAX_DATE_RANGES = 4;
+/** Documentado: "Each batch request is allowed up to 5 requests". */
+export const MAX_INFORMES_POR_LOTE = 5;
+
+const trozos = <T>(lista: T[], n: number): T[][] => {
+  const r: T[][] = [];
+  for (let i = 0; i < lista.length; i += n) r.push(lista.slice(i, i + n));
+  return r;
+};
+
 /** Usuarios activos por rango a partir de un informe con la dimensión implícita dateRange. */
-function usuariosPorIndice(filas: FilaGoogle[] | null | undefined): number[] {
-  const resultado = [0, 0, 0];
+function usuariosPorIndice(filas: FilaGoogle[] | null | undefined, cantidad: number): number[] {
+  const resultado = new Array<number>(cantidad).fill(0);
   for (const f of filas ?? []) {
     const m = /^date_range_(\d+)$/.exec(f.dimensionValues?.[0]?.value ?? "");
     const i = m ? Number(m[1]) : -1;
@@ -220,60 +292,72 @@ export function crearFuenteGa4(): FuenteGa4Extendida {
   return {
     async obtenerTotales(consultaEntrada) {
       const propiedadId = Ga4Consulta.shape.propiedadId.parse(consultaEntrada.propiedadId);
-      const rangos = [
-        Ga4Rango.parse(consultaEntrada.historico),
-        Ga4Rango.parse(consultaEntrada.actual),
-        Ga4Rango.parse(consultaEntrada.anterior),
-      ];
-      const dateRanges = rangos.map((r) => ({ startDate: r.desde, endDate: r.hasta }));
-      try {
-        // Una sola llamada: usuarios (todos), usuarios orgánicos y páginas del periodo actual.
-        const [respuesta] = await clienteDatos().batchRunReports({
-          property: `properties/${propiedadId}`,
-          requests: [
-            { dateRanges, metrics: [{ name: "activeUsers" }] },
-            {
-              dateRanges,
-              metrics: [{ name: "activeUsers" }],
-              dimensionFilter: {
-                filter: {
-                  fieldName: "sessionDefaultChannelGroup",
-                  stringFilter: { matchType: "EXACT", value: CANAL_ORGANICO },
-                },
-              },
-            },
-            {
-              dateRanges: [dateRanges[1]!],
-              dimensions: [{ name: "pagePath" }, { name: "pageTitle" }],
-              metrics: [
-                { name: "screenPageViews" },
-                { name: "activeUsers" },
-                { name: "userEngagementDuration" },
-              ],
-              orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
-              limit: LIMITE_PAGINAS,
-              keepEmptyRows: false,
-            },
+      const rangos = consultaEntrada.rangos.map((r) => Ga4Rango.parse(r));
+      const rangoPaginas = Ga4Rango.parse(consultaEntrada.rangoPaginas);
+      const aDateRange = (r: Ga4Rango) => ({ startDate: r.desde, endDate: r.hasta });
+      const grupos = trozos(rangos, MAX_DATE_RANGES);
+      const filtroOrganico = {
+        filter: {
+          fieldName: "sessionDefaultChannelGroup",
+          stringFilter: { matchType: "EXACT" as const, value: CANAL_ORGANICO },
+        },
+      };
+      // Informes: usuarios (todos) por grupo, usuarios orgánicos por grupo y las páginas.
+      const informesPedidos = [
+        ...grupos.map((g) => ({
+          dateRanges: g.map(aDateRange),
+          metrics: [{ name: "activeUsers" }],
+        })),
+        ...grupos.map((g) => ({
+          dateRanges: g.map(aDateRange),
+          metrics: [{ name: "activeUsers" }],
+          dimensionFilter: filtroOrganico,
+        })),
+        {
+          dateRanges: [aDateRange(rangoPaginas)],
+          dimensions: [{ name: "pagePath" }, { name: "pageTitle" }],
+          metrics: [
+            { name: "screenPageViews" },
+            { name: "activeUsers" },
+            { name: "userEngagementDuration" },
           ],
-        });
-        const informes = respuesta.reports ?? [];
-        if (informes.length < 3) {
-          throw new ErrorGa4("GA4 devolvió menos informes de los pedidos.", "otro");
+          orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
+          limit: LIMITE_PAGINAS,
+          keepEmptyRows: false,
+        },
+      ];
+      try {
+        // batchRunReports admite 5 informes: con 11 rangos son 7 informes = 2 llamadas.
+        const informes: {
+          rows?: FilaGoogle[] | null;
+          metadata?: { timeZone?: string | null } | null;
+        }[] = [];
+        for (const lote of trozos(informesPedidos, MAX_INFORMES_POR_LOTE)) {
+          const [respuesta] = await clienteDatos().batchRunReports({
+            property: `properties/${propiedadId}`,
+            requests: lote,
+          });
+          const recibidos = respuesta.reports ?? [];
+          if (recibidos.length < lote.length) {
+            throw new ErrorGa4("GA4 devolvió menos informes de los pedidos.", "otro");
+          }
+          informes.push(...recibidos);
         }
-        const todos = usuariosPorIndice(informes[0]!.rows);
-        const organicos = usuariosPorIndice(informes[1]!.rows);
-        const rango = (i: number) =>
+        const todos = grupos.flatMap((g, i) => usuariosPorIndice(informes[i]!.rows, g.length));
+        const organicos = grupos.flatMap((g, i) =>
+          usuariosPorIndice(informes[grupos.length + i]!.rows, g.length),
+        );
+        const usuarios = rangos.map((r, i) =>
           Ga4UsuariosRango.parse({
-            ...rangos[i]!,
+            ...r,
             usuariosActivos: todos[i],
             usuariosOrganicos: organicos[i],
-          });
-        const paginas = (informes[2]!.rows ?? []).map(mapearPagina);
+          }),
+        );
+        const paginas = (informes[grupos.length * 2]!.rows ?? []).map(mapearPagina);
         return {
-          zonaHoraria: informes[0]!.metadata?.timeZone ?? "",
-          historico: rango(0),
-          actual: rango(1),
-          anterior: rango(2),
+          zonaHoraria: informes[0]?.metadata?.timeZone ?? "",
+          usuarios,
           paginas: Ga4Snapshot.shape.paginas.parse(paginas),
         };
       } catch (error) {
@@ -382,6 +466,53 @@ export function crearFuenteGa4(): FuenteGa4Extendida {
         });
         const paginas = (informePaginas.rows ?? []).map(mapearPagina);
 
+        // Embudo: informe aparte, paginado igual que el diario (una llamada si cabe en una página).
+        const eventos: FilaGoogle[] = [];
+        let offsetEventos = 0;
+        let eventosCompletos = false;
+        for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
+          const [informe] = await clienteDatos().runReport({
+            property,
+            dateRanges,
+            dimensions: [
+              { name: "date" },
+              { name: "sessionDefaultChannelGroup" },
+              { name: "sessionCampaignName" },
+              { name: "eventName" },
+            ],
+            metrics: [{ name: "eventCount" }],
+            dimensionFilter: {
+              filter: {
+                fieldName: "eventName",
+                inListFilter: { values: Object.keys(EVENTOS_EMBUDO) },
+              },
+            },
+            limit: FILAS_POR_PAGINA,
+            offset: offsetEventos,
+            keepEmptyRows: false,
+          });
+          const recibidas = informe.rows ?? [];
+          eventos.push(...recibidas);
+          offsetEventos += recibidas.length;
+          const conocido = informe.rowCount !== undefined && informe.rowCount !== null;
+          const total = conocido ? Number(informe.rowCount) : Number.POSITIVE_INFINITY;
+          if (
+            recibidas.length === 0 ||
+            offsetEventos >= total ||
+            (!conocido && recibidas.length < FILAS_POR_PAGINA)
+          ) {
+            eventosCompletos = true;
+            break;
+          }
+        }
+        if (!eventosCompletos) {
+          throw new ErrorGa4(
+            "GA4 devolvió demasiadas filas de eventos del embudo (se alcanzó el máximo de páginas). " +
+              "No se guardó nada para evitar datos incompletos; acorta el rango.",
+            "otro",
+          );
+        }
+
         // Datos externos = datos: se validan en el borde antes de entregarlos.
         return Ga4Snapshot.parse({
           propiedadId: consulta.propiedadId,
@@ -389,7 +520,7 @@ export function crearFuenteGa4(): FuenteGa4Extendida {
           zonaHoraria,
           desde: consulta.desde,
           hasta: consulta.hasta,
-          filas: agruparDuplicadas(filas),
+          filas: fusionarEmbudo(agruparDuplicadas(filas), eventos),
           paginas,
           usuariosActivosTotales,
           obtenidoEn: new Date().toISOString(),

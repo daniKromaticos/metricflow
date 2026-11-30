@@ -14,6 +14,9 @@ describe("TarjetaCliente (cartera del inicio)", () => {
     expect(salida).toContain(tableroEjemplo.cliente.nombre);
     expect(salida).toContain("Clics orgánicos");
     expect(salida).toContain("8.420");
+    expect(salida).toContain("Sesiones orgánicas");
+    expect(salida).toContain("Alcance");
+    expect(salida).toContain("482.000"); // Alcance del grupo de anuncios
     expect(salida).toContain("(conectada)");
   });
 
@@ -30,12 +33,21 @@ describe("TarjetaCliente (cartera del inicio)", () => {
   });
 });
 
-describe("TarjetaCliente sin resumen (recortado por permisos)", () => {
-  it("no pinta KPIs ni falla", () => {
+describe("TarjetaCliente sin resumen o con grupos sin conectar", () => {
+  it("sin resumen no pinta KPIs ni falla", () => {
     const salida = html({ ...tableroEjemplo, resumen: null });
     expect(salida).toContain(tableroEjemplo.cliente.nombre);
     expect(salida).not.toContain("Clics orgánicos");
-    expect(salida).toContain("Entra para ver las secciones disponibles");
+    expect(salida).toContain("Aún no hay indicadores para este cliente");
+  });
+
+  it("solo pinta los KPI de grupos conectados", () => {
+    const grupos = tableroEjemplo.resumen!.grupos.map((g) =>
+      g.clave === "seo" ? { ...g, conectado: false } : g,
+    );
+    const salida = html({ ...tableroEjemplo, resumen: { grupos, evolucion: [] } });
+    expect(salida).not.toContain("Clics orgánicos");
+    expect(salida).toContain("Sesiones orgánicas");
   });
 });
 

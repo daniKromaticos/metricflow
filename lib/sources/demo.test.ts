@@ -27,6 +27,24 @@ describe("crearFuenteDemo", () => {
   });
 });
 
+describe("embudo demo", () => {
+  it("cumple el contrato y es coherente: vistas > carrito > checkout > compras", async () => {
+    const snap = await fuente().obtenerGa4Diario({ propiedadId: "123456789", ...ANIO });
+    expect(Ga4Snapshot.safeParse(snap).success).toBe(true);
+    expect(snap.filas.some((f) => f.transacciones > 0)).toBe(true);
+    for (const f of snap.filas) {
+      expect(f.vistasProducto).toBeGreaterThanOrEqual(f.agregadosCarrito);
+      expect(f.agregadosCarrito).toBeGreaterThanOrEqual(f.iniciosCheckout);
+      expect(f.iniciosCheckout).toBeGreaterThanOrEqual(f.transacciones);
+      expect(f.agregadosFavoritos).toBeLessThanOrEqual(f.vistasProducto);
+    }
+    const suma = (k: "vistasProducto" | "agregadosFavoritos") =>
+      snap.filas.reduce((s, f) => s + f[k], 0);
+    expect(suma("vistasProducto")).toBeGreaterThan(0);
+    expect(suma("agregadosFavoritos")).toBeGreaterThan(0);
+  });
+});
+
 describe("determinismo", () => {
   it("mismo escenario y rango dan los mismos datos", async () => {
     const r = { desde: "2026-10-01", hasta: "2026-10-31" };

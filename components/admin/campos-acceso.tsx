@@ -1,6 +1,5 @@
 "use client";
 
-import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -9,20 +8,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { type Rol, SECCIONES_TABLERO, type SeccionTablero } from "@/lib/contracts";
+import type { Rol } from "@/lib/contracts";
 import type { ClienteAsignable } from "@/lib/admin/tipos";
-import {
-  DESCRIPCION_ROL,
-  ETIQUETA_ROL,
-  ETIQUETA_SECCION,
-  SECCIONES_PROXIMAMENTE,
-  type ValorAcceso,
-} from "./etiquetas";
+import { DESCRIPCION_ROL, ETIQUETA_ROL, type ValorAcceso } from "./etiquetas";
 
 const ROLES: Rol[] = ["admin", "equipo", "cliente"];
 
 /**
- * Rol, cliente y secciones de un usuario. Controlado: lo usan el formulario de invitación y el
+ * Rol y cliente de un usuario. Controlado: lo usan el formulario de invitación y el
  * diálogo de edición. Los campos de cliente solo existen con el rol «cliente».
  */
 export function CamposAcceso({
@@ -45,14 +38,7 @@ export function CamposAcceso({
   const idCliente = `${idBase}-cliente`;
 
   function elegirRol(rol: Rol) {
-    onChange(rol === "cliente" ? { ...valor, rol } : { rol, clienteId: null, secciones: [] });
-  }
-
-  function alternarSeccion(seccion: SeccionTablero, marcada: boolean) {
-    const secciones = marcada
-      ? SECCIONES_TABLERO.filter((s) => s === seccion || valor.secciones.includes(s))
-      : valor.secciones.filter((s) => s !== seccion);
-    onChange({ ...valor, secciones });
+    onChange(rol === "cliente" ? { ...valor, rol } : { rol, clienteId: null });
   }
 
   return (
@@ -114,42 +100,8 @@ export function CamposAcceso({
             {clientes.length === 0 ? (
               <p className="text-xs text-muted-foreground">No hay clientes activos todavía.</p>
             ) : null}
+            <p className="text-xs text-muted-foreground">Verá el Resumen de su workspace.</p>
           </div>
-
-          <fieldset className="flex flex-col gap-2" disabled={deshabilitado}>
-            <legend className="mb-1 text-sm font-medium">Secciones que puede ver</legend>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {SECCIONES_TABLERO.map((seccion) => {
-                const proximamente = SECCIONES_PROXIMAMENTE.includes(seccion);
-                return (
-                  <label
-                    key={seccion}
-                    className="flex items-start gap-2 text-sm has-[[aria-disabled=true]]:cursor-not-allowed has-[[aria-disabled=true]]:text-muted-foreground"
-                  >
-                    <Checkbox
-                      checked={!proximamente && valor.secciones.includes(seccion)}
-                      disabled={proximamente}
-                      onCheckedChange={(marcada) => alternarSeccion(seccion, marcada)}
-                      className="mt-0.5"
-                    />
-                    <span className="flex flex-col">
-                      <span>
-                        {ETIQUETA_SECCION[seccion]}
-                        {proximamente ? (
-                          <span className="ml-2 text-xs text-muted-foreground">Próximamente</span>
-                        ) : null}
-                      </span>
-                      {seccion === "resumen" ? (
-                        <span className="text-xs text-muted-foreground">
-                          El Resumen incluye KPI de SEO, tráfico orgánico y GEO.
-                        </span>
-                      ) : null}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
         </>
       ) : null}
     </div>

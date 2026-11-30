@@ -39,27 +39,23 @@ describe("FormularioInvitar", () => {
 
   it("los campos de cliente solo aparecen con el rol Cliente", () => {
     render(<FormularioInvitar clientes={clientes} />);
-    expect(screen.queryByText("Secciones que puede ver")).toBeNull();
+    expect(screen.queryByText("Verá el Resumen de su workspace.")).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
     elegirRol(/Cliente/);
-    expect(screen.getByText("Secciones que puede ver")).toBeTruthy();
+    expect(screen.getByText("Verá el Resumen de su workspace.")).toBeTruthy();
     expect(screen.getByRole("combobox")).toBeTruthy();
     elegirRol(/Admin/);
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
-  it("Reportes aparece deshabilitado con «Próximamente» y Resumen lleva su aviso", () => {
+  it("ya no hay selector de secciones para el rol Cliente", () => {
     render(<FormularioInvitar clientes={clientes} />);
     elegirRol(/Cliente/);
-    const reportes = screen.getByRole("checkbox", { name: /Reportes/ });
-    expect(
-      reportes.getAttribute("aria-disabled") ?? (reportes as HTMLInputElement).disabled,
-    ).toBeTruthy();
-    expect(screen.getByText("Próximamente")).toBeTruthy();
-    expect(screen.getByText("El Resumen incluye KPI de SEO, tráfico orgánico y GEO.")).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText("Secciones que puede ver")).toBeNull();
   });
 
-  it("valida: email inválido y cliente sin cliente o secciones no llaman a la acción", async () => {
+  it("valida: email inválido y cliente sin cliente no llaman a la acción", async () => {
     render(<FormularioInvitar clientes={clientes} />);
     fireEvent.click(screen.getByRole("button", { name: "Enviar invitación" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Email inválido");
@@ -67,7 +63,7 @@ describe("FormularioInvitar", () => {
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "cli@marca.com" } });
     elegirRol(/Cliente/);
     fireEvent.click(screen.getByRole("button", { name: "Enviar invitación" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/cliente|sección/i));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/cliente/i));
     expect(invitarUsuarioAccion).not.toHaveBeenCalled();
   });
 
@@ -221,9 +217,8 @@ describe("TablaUsuarios", () => {
     expect(screen.getByText("Nunca")).toBeTruthy();
   });
 
-  it("agencia: «Todas»; cliente: chips y «+N» con el resto en el title", () => {
+  it("la tabla ya no tiene columna de secciones", () => {
     montar([
-      { ...base, email: "eq@agencia.com" },
       {
         ...base,
         id: "44444444-4444-4444-8444-444444444444",
@@ -231,13 +226,12 @@ describe("TablaUsuarios", () => {
         rol: "cliente",
         clienteId: clientes[0]!.id,
         clienteNombre: "Marca Uno",
-        secciones: ["resumen", "seo", "trafico", "anuncios", "geo"],
+        secciones: ["resumen"],
       },
     ]);
-    expect(screen.getByText("Todas")).toBeTruthy();
-    for (const t of ["Resumen", "Google", "Tráfico"]) expect(screen.getByText(t)).toBeTruthy();
-    expect(screen.queryByText("Anuncios")).toBeNull();
-    expect(screen.getByText("+2").getAttribute("title")).toBe("Anuncios, GEO");
+    expect(screen.queryByText("Secciones")).toBeNull();
+    expect(screen.queryByText("Todas")).toBeNull();
+    expect(screen.getByText("Marca Uno")).toBeTruthy();
   });
 
   it("menú de un usuario activo: sin Reactivar ni Reenviar; Desactivar al final", async () => {

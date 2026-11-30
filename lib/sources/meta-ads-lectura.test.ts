@@ -82,8 +82,8 @@ async function sembrar(clientId: string) {
     .insert(schema.metaAdsAlcance)
     .values([
       alcance(clientId, "historico", "2025-12-01", "2026-11-26", 9000),
-      alcance(clientId, "actual", "2026-10-29", "2026-11-25", 3000),
-      alcance(clientId, "anterior", "2026-10-01", "2026-10-28", 2500),
+      alcance(clientId, "28d:actual", "2026-10-29", "2026-11-25", 3000),
+      alcance(clientId, "28d:anterior", "2026-10-01", "2026-10-28", 2500),
     ]);
 }
 
@@ -102,6 +102,43 @@ describe("leerSnapshotMetaAds", () => {
   it("null sin fila histórico", async () => {
     const clientId = await nuevoCliente();
     expect(await leerSnapshotMetaAds({ clientId, baseDeDatos })).toBeNull();
+  });
+
+  it("devuelve los alcances de todos los presets sin rangos repetidos y por campaña", async () => {
+    const clientId = await nuevoCliente();
+    await sembrar(clientId);
+    await baseDeDatos.insert(schema.metaAdsAlcance).values([
+      alcance(clientId, "7d:actual", "2026-11-19", "2026-11-25", 1000),
+      // Mismo rango que 28d:actual: sale una sola vez.
+      alcance(clientId, "este_mes:actual", "2026-10-29", "2026-11-25", 3000),
+    ]);
+    const base = {
+      clientId,
+      campaignId: "111",
+      desde: "2026-10-29",
+      hasta: "2026-11-25",
+      reach: 700,
+      syncedAt: SYNC,
+    };
+    await baseDeDatos.insert(schema.metaAdsAlcanceCampana).values([
+      { ...base, tipo: "28d:actual" },
+      { ...base, tipo: "este_mes:actual" },
+      { ...base, tipo: "7d:actual", desde: "2026-11-19", hasta: "2026-11-25", reach: 300 },
+    ]);
+    const s = (await leerSnapshotMetaAds({ clientId, baseDeDatos }))!.snapshot;
+    expect(s.alcancePorRango).toHaveLength(4);
+    expect(s.alcancePorRango).toContainEqual({
+      desde: "2026-11-19",
+      hasta: "2026-11-25",
+      alcance: 1000,
+    });
+    expect(s.alcancePorCampana).toHaveLength(2);
+    expect(s.alcancePorCampana).toContainEqual({
+      campanaId: "111",
+      desde: "2026-11-19",
+      hasta: "2026-11-25",
+      alcance: 300,
+    });
   });
 
   it("reconstruye un snapshot válido ordenado, con las 3 filas de alcance", async () => {
@@ -212,7 +249,7 @@ describe("leerSnapshotMetaAds: tabla de campañas", () => {
     await baseDeDatos.insert(schema.metaAdsAlcanceCampana).values({
       clientId,
       campaignId: "111",
-      tipo: "actual",
+      tipo: "28d:actual",
       desde: "2026-10-29",
       hasta: "2026-11-25",
       reach: 700,

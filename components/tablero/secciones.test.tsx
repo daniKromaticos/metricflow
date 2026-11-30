@@ -12,13 +12,89 @@ import { SeccionTrafico } from "./seccion-trafico";
 const html = (nodo: React.ReactElement) => renderToStaticMarkup(nodo).replace(/&nbsp;| /g, " ");
 
 describe("secciones del tablero (render en servidor con la fixture)", () => {
-  it("Resumen muestra KPIs, variación y comparación con el periodo anterior", () => {
+  it("Resumen muestra los grupos con sus KPIs, variación y comparación con el periodo anterior", () => {
     const salida = html(<SeccionResumen tablero={tableroEjemplo} />);
+    for (const titulo of [
+      "Anuncios (Meta Ads)",
+      "Tráfico web (GA4)",
+      "Posicionamiento en Google",
+    ]) {
+      expect(salida).toContain(titulo);
+    }
     expect(salida).toContain("Clics orgánicos");
     expect(salida).toContain("8.420");
     expect(salida).toContain("vs 1 oct – 28 oct 2026");
     expect(salida).toContain("(mejora)"); // la posición media bajó: mejora
-    expect(salida).toContain("Actualizado".toLowerCase());
+    expect(salida).toContain("actualizado");
+  });
+
+  it("Resumen usa la moneda del grupo y pinta los KPIs de anuncios", () => {
+    const salida = html(<SeccionResumen tablero={tableroEjemplo} />);
+    expect(salida).toContain("Alcance");
+    expect(salida).toContain("482.000"); // Alcance en el grupo de anuncios
+    expect(salida).toContain("Impresiones");
+    expect(salida).toContain("Clics en el enlace");
+  });
+
+  it("Resumen sin evolución (vista del cliente) no pinta gráficos; con evolución sí", () => {
+    const conEvolucion = html(<SeccionResumen tablero={tableroEjemplo} />);
+    expect(conEvolucion).toContain("Últimos 12 meses");
+    const sinEvolucion = html(
+      <SeccionResumen
+        tablero={{ ...tableroEjemplo, resumen: { ...tableroEjemplo.resumen!, evolucion: [] } }}
+        puedeConectar={false}
+      />,
+    );
+    expect(sinEvolucion).not.toContain("Últimos 12 meses");
+    expect(sinEvolucion).toContain("Clics orgánicos");
+  });
+
+  it("Resumen: un grupo sin conectar se muestra como «Sin conectar»", () => {
+    const [anuncios, ...resto] = tableroEjemplo.resumen!.grupos;
+    const salida = html(
+      <SeccionResumen
+        tablero={{
+          ...tableroEjemplo,
+          resumen: {
+            ...tableroEjemplo.resumen!,
+            grupos: [{ ...anuncios!, conectado: false, moneda: null, kpis: [] }, ...resto],
+          },
+        }}
+      />,
+    );
+    expect(salida).toContain("Sin conectar");
+    expect(salida).toContain("Ir a Conexiones");
+    expect(salida).toContain("Clics orgánicos"); // los demás grupos siguen
+  });
+
+  it("Resumen sin ningún grupo muestra el estado vacío", () => {
+    const salida = html(
+      <SeccionResumen
+        tablero={{ ...tableroEjemplo, resumen: { grupos: [], evolucion: [] } }}
+        puedeConectar={false}
+      />,
+    );
+    expect(salida).toContain("Todavía no hay datos para este periodo.");
+    expect(salida).not.toContain("Sin conectar");
+  });
+
+  it("Tráfico explica por qué no hay páginas si el preset no es 28d", () => {
+    const sinPaginas: TableroCliente = {
+      ...tableroEjemplo,
+      trafico: { ...tableroEjemplo.trafico!, paginas: [] },
+    };
+    const aviso = "Las páginas más visitadas solo están disponibles para los últimos 28 días.";
+    const con = (periodo: Partial<TableroCliente["periodo"]>) =>
+      html(
+        <SeccionTrafico
+          tablero={{ ...sinPaginas, periodo: { ...sinPaginas.periodo, ...periodo } }}
+        />,
+      );
+    expect(con({ preset: "7d" })).toContain(aviso);
+    expect(con({ preset: "28d" })).not.toContain(aviso);
+    expect(con({ preset: undefined, personalizado: true })).toContain(
+      "elige ese periodo para verlas.",
+    );
   });
 
   it("Google, Tráfico, Tendencias y GEO renderizan con datos", () => {
@@ -51,11 +127,11 @@ describe("secciones del tablero (render en servidor con la fixture)", () => {
       <SeccionResumen
         tablero={{
           ...tableroEjemplo,
-          actualizacion: { ...tableroEjemplo.actualizacion, geo: null },
+          actualizacion: { ...tableroEjemplo.actualizacion, ga4: null },
         }}
       />,
     );
-    expect(salida).toContain("GEO: sin conectar");
+    expect(salida).toContain("Google Analytics: sin conectar");
   });
 });
 
@@ -95,5 +171,60 @@ describe("permisos en las secciones", () => {
     );
     expect(salida).toContain("Sin conectar");
     expect(salida).not.toContain("Conexiones");
+  });
+});
+
+describe("indicadores de ecommerce", () => {
+  it("Resumen pinta el grupo Ecommerce con sus KPIs", () => {
+    const salida = html(<SeccionResumen tablero={tableroEjemplo} />);
+    expect(salida).toContain("Ecommerce (GA4)");
+    expect(salida).toContain("Vistas de producto");
+    expect(salida).toContain("Agregados a favoritos");
+    expect(salida).toContain("Tasa de conversión");
+    // Tráfico y ecommerce comparten fuente: se muestra una sola vez.
+    expect(salida.match(/Google Analytics: /g)?.length).toBe(1);
+  });
+
+  it("Tráfico pinta el embudo, con la nota en el paso con 0", () => {
+    const salida = html(<SeccionTrafico tablero={tableroEjemplo} />);
+    expect(salida).toContain("Embudo de ecommerce");
+    for (const etiqueta of [
+      "Vistas de producto",
+      "Agregados al carrito",
+      "Inicios de checkout",
+      "Compras",
+    ]) {
+      expect(salida).toContain(etiqueta);
+    }
+    expect(salida).toMatch(/6,9\s?%\sdel paso anterior/); // 2140 / 31200
+    // Favoritos está en 0: lleva la nota; el resto no.
+    expect(salida.match(/GA4 no está recibiendo este evento/g)?.length).toBe(1);
+  });
+
+  it("Tráfico muestra la nota en un paso del embudo con 0 y omite los KPIs ausentes", () => {
+    const base = tableroEjemplo.trafico!;
+    const { vistasProducto: _v, agregadosFavoritos: _f, tasaConversion: _t, ...resto } = base.kpis;
+    void _v;
+    void _f;
+    void _t;
+    const sinVistas = html(
+      <SeccionTrafico
+        tablero={{
+          ...tableroEjemplo,
+          trafico: {
+            ...base,
+            // Simula un tablero de un productor previo, sin esos KPIs (la UI no debe romper).
+            kpis: {
+              ...resto,
+              agregadosCarrito: { ...base.kpis.agregadosCarrito, valor: 0 },
+            } as typeof base.kpis,
+          },
+        }}
+      />,
+    );
+    expect(sinVistas).not.toContain("Vistas de producto");
+    expect(sinVistas).not.toContain("Agregados a favoritos");
+    expect(sinVistas).not.toContain("Tasa de conversión");
+    expect(sinVistas).toContain("GA4 no está recibiendo este evento");
   });
 });

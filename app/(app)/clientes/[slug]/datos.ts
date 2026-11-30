@@ -1,54 +1,59 @@
 import "server-only";
 
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { cache } from "react";
-import { primeraRutaPermitida } from "@/components/tablero/secciones-ruta";
-import type { SeccionTablero, TableroCliente } from "@/lib/contracts";
-import { SECCIONES_TABLERO } from "@/lib/contracts";
+import { leerSeleccion } from "@/components/tablero/periodo";
+import type { SeccionTablero, SeleccionPeriodo, TableroCliente } from "@/lib/contracts";
+import { PresetPeriodo } from "@/lib/contracts";
 import { esAgencia, puedeVerSeccion } from "@/lib/auth/autorizacion";
 import { requireUser } from "@/lib/dal";
 import { obtenerTableroCliente } from "@/lib/tablero";
 
-/**
- * Tablero del cliente de la ruta. `cache` de React deduplica la llamada dentro de un mismo
- * request (el layout y la página piden el mismo tablero). Cliente inexistente → 404.
- * Llamar siempre dentro de un <Suspense>.
- */
-const tableroPorSlug = cache(async (slug: string) => obtenerTableroCliente(slug));
+/** `searchParams` de una página, tal como lo entrega Next (Promise). */
+export type ParametrosBusqueda = Promise<{ [clave: string]: string | string[] | undefined }>;
 
-/** Cabecera del tablero: tablero + qué puede ver y hacer el usuario. */
-export async function cargarCabecera(params: Promise<{ slug: string }>) {
-  const usuario = await requireUser();
-  const { slug } = await params;
-  const tablero = await tableroPorSlug(slug);
-  if (!tablero) notFound();
-  return {
-    tablero,
-    secciones: SECCIONES_TABLERO.filter((s) => puedeVerSeccion(usuario, s)),
-    esAgencia: esAgencia(usuario),
-  };
+/**
+ * Tablero del cliente de la ruta para una selección de periodo. `cache` de React compara los
+ * argumentos por identidad, así que recibe primitivos (tipo + a + b) y reconstruye la selección:
+ * la cabecera y la página piden el mismo (slug, selección) y el tablero se calcula una sola vez.
+ * Cliente inexistente: null. Llamar siempre dentro de un <Suspense>.
+ */
+const tableroPorSlug = cache(
+  async (slug: string, tipo: "preset" | "personalizado", a: string, b: string) => {
+    const seleccion: SeleccionPeriodo =
+      tipo === "personalizado"
+        ? { tipo: "personalizado", desde: a, hasta: b }
+        : { tipo: "preset", preset: PresetPeriodo.parse(a) };
+    return obtenerTableroCliente(slug, seleccion);
+  },
+);
+
+function tableroDe(slug: string, s: SeleccionPeriodo) {
+  return s.tipo === "personalizado"
+    ? tableroPorSlug(slug, "personalizado", s.desde, s.hasta)
+    : tableroPorSlug(slug, "preset", s.preset, "");
+}
+
+/** Selección de `?desde=&hasta=` o `?periodo=`; lo inválido cae en el preset por defecto. */
+export async function cargarSeleccion(searchParams: ParametrosBusqueda): Promise<SeleccionPeriodo> {
+  return leerSeleccion(await searchParams);
 }
 
 /**
  * Datos de una página de sección. Distingue:
- * - sin permiso → 404 (no se revela ni que existe; no se invita a conectar nada);
- * - con permiso pero fuente sin conectar → el tablero llega con esa sección en null.
- * Un cliente sin "resumen" que entra a la raíz del workspace va a su primera sección permitida.
+ * - sin permiso: 404 (no se revela ni que existe; no se invita a conectar nada). Un cliente
+ *   que entra a una sección distinta del Resumen recibe 404;
+ * - con permiso pero fuente sin conectar: el tablero llega con esa sección en null.
  */
 export async function cargarSeccion(
   params: Promise<{ slug: string }>,
   seccion: SeccionTablero,
+  seleccion: SeleccionPeriodo,
 ): Promise<{ tablero: TableroCliente; puedeConectar: boolean }> {
   const usuario = await requireUser();
   const { slug } = await params;
-  if (!puedeVerSeccion(usuario, seccion)) {
-    if (seccion === "resumen") {
-      const ruta = primeraRutaPermitida(usuario.secciones);
-      if (ruta !== null) redirect(`/clientes/${slug}${ruta}`);
-    }
-    notFound();
-  }
-  const tablero = await tableroPorSlug(slug);
+  if (!puedeVerSeccion(usuario, seccion)) notFound();
+  const tablero = await tableroDe(slug, seleccion);
   if (!tablero) notFound();
   return { tablero, puedeConectar: esAgencia(usuario) };
 }

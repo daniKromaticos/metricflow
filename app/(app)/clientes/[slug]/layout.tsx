@@ -1,9 +1,18 @@
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CabeceraTablero, CabeceraTableroCargando } from "@/components/tablero/cabecera-tablero";
-import { cargarCabecera } from "./datos";
+import { SECCIONES_TABLERO } from "@/lib/contracts";
+import { esAgencia, puedeVerSeccion } from "@/lib/auth/autorizacion";
+import { requireUser } from "@/lib/dal";
+import { obtenerCabeceraCliente } from "@/lib/tablero";
+import { tourPendiente } from "@/lib/tour/tour";
 
-// El nombre del cliente y las pestañas dependen de datos: se leen dentro del Suspense,
-// después de requireUser() (vía cargarCabecera). Cada página vuelve a verificar la sesión.
+/**
+ * La cabecera (cliente, periodo y pestañas) vive aquí para que persista al cambiar de sección:
+ * solo se renderiza de nuevo el contenido de la página. No depende del periodo (lo resuelve el
+ * cliente desde la URL) y no calcula el tablero. Cada página verifica además la sesión y su
+ * sección por sí misma.
+ */
 export default function LayoutCliente({ children, params }: LayoutProps<"/clientes/[slug]">) {
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6">
@@ -16,6 +25,19 @@ export default function LayoutCliente({ children, params }: LayoutProps<"/client
 }
 
 async function Cabecera({ params }: { params: Promise<{ slug: string }> }) {
-  const { tablero, secciones, esAgencia } = await cargarCabecera(params);
-  return <CabeceraTablero tablero={tablero} secciones={secciones} esAgencia={esAgencia} />;
+  const usuario = await requireUser();
+  const { slug } = await params;
+  const [cabecera, pendiente] = await Promise.all([obtenerCabeceraCliente(slug), tourPendiente()]);
+  if (!cabecera) notFound();
+  return (
+    <CabeceraTablero
+      cliente={cabecera.cliente}
+      esDemo={cabecera.esDemo}
+      momento={cabecera.momento}
+      secciones={SECCIONES_TABLERO.filter((s) => puedeVerSeccion(usuario, s))}
+      esAgencia={esAgencia(usuario)}
+      esCliente={!esAgencia(usuario)}
+      tourPendiente={pendiente}
+    />
+  );
 }

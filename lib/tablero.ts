@@ -2,25 +2,37 @@ import "server-only";
 
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { clientLogos, clients, dataSources } from "@/db/schema";
-import type { SeccionAnuncios, SeccionTablero, TableroCliente } from "@/lib/contracts";
-import { esAgencia, puedeVerCliente, puedeVerSeccion } from "@/lib/auth/autorizacion";
+import { clientLogos, clients, dataSources, ga4Totales, metaAdsAlcance } from "@/db/schema";
+import {
+  type KpiResumen,
+  PRESET_POR_DEFECTO,
+  type PresetPeriodo,
+  type SeccionResumen,
+  type SeleccionPeriodo,
+  type TableroCliente,
+} from "@/lib/contracts";
+import { esAgencia, puedeVerCliente } from "@/lib/auth/autorizacion";
 import { requireUser, type Usuario } from "@/lib/dal";
-import { calcularPeriodo, sumarDias, ultimosMeses } from "@/lib/rules/periodos";
+import { periodosDeTodosLosPresets, sumarDias, ultimosMeses } from "@/lib/rules/periodos";
 import { construirTablero } from "@/lib/rules/tablero";
 import { crearFuenteDemo } from "@/lib/sources/demo";
 import { leerSnapshotGa4 } from "@/lib/sources/ga4-lectura";
 import { leerSnapshotMetaAds } from "@/lib/sources/meta-ads-lectura";
 
 /**
- * Rango que necesita el tablero: los 12 meses de las series (mes en curso incluido) y,
- * como mínimo, el periodo actual + el anterior. Termina AYER (zona de la agencia), como el periodo.
+ * Rango que necesita el tablero: los 12 meses de las series (mes en curso incluido) y, como
+ * mínimo, el actual + el anterior de TODOS los presets del filtro. Termina AYER (zona de la
+ * agencia), como los periodos.
  */
 export function rangoDelTablero(ahora: Date): { desde: string; hasta: string } {
-  const periodo = calcularPeriodo(ahora);
-  const inicioSeries = `${ultimosMeses(ahora, 12)[0]}-01`;
-  const desde = inicioSeries < periodo.anteriorDesde ? inicioSeries : periodo.anteriorDesde;
-  return { desde, hasta: periodo.hasta };
+  const periodos = periodosDeTodosLosPresets(ahora).map((p) => p.periodo);
+  let desde = `${ultimosMeses(ahora, 12)[0]}-01`;
+  let hasta = periodos[0]!.hasta;
+  for (const p of periodos) {
+    if (p.anteriorDesde < desde) desde = p.anteriorDesde;
+    if (p.hasta > hasta) hasta = p.hasta;
+  }
+  return { desde, hasta };
 }
 
 /** Tablero de un cliente cuya fuente es la demo (pura salvo por el cálculo de la demo). */
@@ -28,8 +40,11 @@ export async function tableroDesdeDemo(entrada: {
   cliente: { nombre: string; slug: string };
   escenario: string;
   ahora: Date;
+  preset?: PresetPeriodo;
+  seleccion?: SeleccionPeriodo;
 }): Promise<TableroCliente> {
-  const { cliente, escenario, ahora } = entrada;
+  const { cliente, escenario, ahora, seleccion } = entrada;
+  const preset = entrada.preset ?? PRESET_POR_DEFECTO;
   const fuente = crearFuenteDemo(escenario, { ahora: () => ahora });
   const rango = rangoDelTablero(ahora);
 
@@ -44,6 +59,8 @@ export async function tableroDesdeDemo(entrada: {
   return construirTablero({
     cliente,
     ahora,
+    preset,
+    seleccion,
     snapshots: { ga4, gsc, trends, geo },
     actualizacion: {
       ga4: ga4.obtenidoEn,
@@ -63,49 +80,62 @@ export async function tableroDesdeDemo(entrada: {
  * Fuente `demo` → todo de ejemplo. Si no, GA4 y Meta Ads reales desde la BD; Search Console,
  * Trends y GEO se integran en T-13/T-14/T-15; hasta
  * entonces un cliente real muestra sus secciones como "sin conectar".
+ * `periodo`: preset del filtro global o rango personalizado del calendario (la página lo lee
+ * de ?periodo= o ?desde=&hasta=). lib/rules normaliza el personalizado: nunca falla.
  * Con cacheComponents: llamarlo dentro de un <Suspense>.
  */
-export async function obtenerTableroCliente(slug: string): Promise<TableroCliente | null> {
+export async function obtenerTableroCliente(
+  slug: string,
+  periodo: PresetPeriodo | SeleccionPeriodo = PRESET_POR_DEFECTO,
+): Promise<TableroCliente | null> {
   const usuario = await requireUser();
-  const tablero = await construirTableroCliente(slug, usuario);
+  const seleccion: SeleccionPeriodo =
+    typeof periodo === "string" ? { tipo: "preset", preset: periodo } : periodo;
+  const tablero = await construirTableroCliente(slug, usuario, seleccion);
   return tablero ? recortarTablero(tablero, usuario) : null;
 }
 
 /**
  * Lo que puede ver este usuario del tablero. Para el equipo de la agencia, todo. Para un
- * cliente, solo sus secciones permitidas: el resto sale como null (y su fecha de
- * actualización también), así que esos datos NUNCA llegan a la UI ni al navegador.
- * Pura: se prueba sin BD.
+ * cliente, SOLO el Resumen (SECCIONES_CLIENTE; ya no hay permisos por sección) y, dentro de
+ * él, solo lo que tiene valor: fuera los KPIs sin dato o con valor 0, los grupos sin conectar
+ * o vacíos y la evolución mensual. El resto de secciones sale null, así que esos datos NUNCA
+ * llegan a la UI ni al navegador. Pura: se prueba sin BD.
  */
 export function recortarTablero(tablero: TableroCliente, usuario: Usuario): TableroCliente {
   if (esAgencia(usuario)) return tablero;
-  const ve = (s: SeccionTablero) => puedeVerSeccion(usuario, s);
   const { actualizacion } = tablero;
   return {
     ...tablero,
-    resumen: ve("resumen") ? tablero.resumen : null,
-    seo: ve("seo") ? tablero.seo : null,
-    trafico: ve("trafico") ? tablero.trafico : null,
-    anuncios: ve("anuncios") && tablero.anuncios ? sinPresupuestos(tablero.anuncios) : null,
-    tendencias: ve("tendencias") ? tablero.tendencias : null,
-    geo: ve("geo") ? tablero.geo : null,
+    resumen: tablero.resumen ? resumenParaCliente(tablero.resumen) : null,
+    seo: null,
+    trafico: null,
+    anuncios: null,
+    tendencias: null,
+    geo: null,
     actualizacion: {
-      // El Resumen usa GSC, GA4 y GEO: si lo ve, conserva sus fechas.
-      gsc: ve("seo") || ve("resumen") ? actualizacion.gsc : null,
-      ga4: ve("trafico") || ve("resumen") ? actualizacion.ga4 : null,
-      trends: ve("tendencias") ? actualizacion.trends : null,
-      geo: ve("geo") || ve("resumen") ? actualizacion.geo : null,
-      metaAds: ve("anuncios") ? (actualizacion.metaAds ?? null) : null,
+      // Fuentes que alimentan el Resumen.
+      gsc: actualizacion.gsc,
+      ga4: actualizacion.ga4,
+      metaAds: actualizacion.metaAds ?? null,
+      trends: null,
+      geo: null,
     },
   };
 }
 
-/** Los presupuestos de campaña son solo de la agencia: a un cliente no le llegan. */
-function sinPresupuestos(anuncios: SeccionAnuncios): SeccionAnuncios {
+/** Un KPI se le muestra al cliente solo si tiene dato y no vale 0 (DECISIONES 2026-11-30). */
+export function kpiVisibleParaCliente(kpi: KpiResumen): boolean {
+  return kpi.sinDato !== true && kpi.valor !== 0;
+}
+
+function resumenParaCliente(resumen: SeccionResumen): SeccionResumen {
   return {
-    ...anuncios,
-    campanas: anuncios.campanas.map((c) => ({ ...c, presupuesto: null })),
-    presupuestoVisible: false,
+    grupos: resumen.grupos
+      .filter((g) => g.conectado)
+      .map((g) => ({ ...g, kpis: g.kpis.filter(kpiVisibleParaCliente) }))
+      .filter((g) => g.kpis.length > 0),
+    evolucion: [],
   };
 }
 
@@ -113,8 +143,9 @@ function sinPresupuestos(anuncios: SeccionAnuncios): SeccionAnuncios {
 async function construirTableroCliente(
   slug: string,
   usuario: Usuario,
+  seleccion: SeleccionPeriodo,
 ): Promise<TableroCliente | null> {
-  const completo = await tableroCompletoPorSlug(slug);
+  const completo = await tableroCompletoPorSlug(slug, seleccion);
   // Otro workspace = como si no existiera (404): no revela qué clientes hay.
   if (!completo || !puedeVerCliente(usuario, completo.clientId)) return null;
   return completo.tablero;
@@ -134,6 +165,7 @@ async function construirTableroCliente(
  */
 async function tableroCompletoPorSlug(
   slug: string,
+  seleccion: SeleccionPeriodo,
 ): Promise<{ clientId: string; tablero: TableroCliente } | null> {
   const [cliente] = await db()
     .select({ id: clients.id, nombre: clients.name, slug: clients.slug })
@@ -143,7 +175,7 @@ async function tableroCompletoPorSlug(
   if (!cliente) return null;
 
   const [tablero, [logo]] = await Promise.all([
-    calcularTablero(cliente),
+    calcularTablero(cliente, seleccion),
     db()
       .select({ updatedAt: clientLogos.updatedAt })
       .from(clientLogos)
@@ -159,11 +191,10 @@ async function tableroCompletoPorSlug(
   };
 }
 
-async function calcularTablero(cliente: {
-  id: string;
-  nombre: string;
-  slug: string;
-}): Promise<TableroCliente> {
+async function calcularTablero(
+  cliente: { id: string; nombre: string; slug: string },
+  seleccion: SeleccionPeriodo,
+): Promise<TableroCliente> {
   const fuentes = await db()
     .select({ config: dataSources.config })
     .from(dataSources)
@@ -173,7 +204,12 @@ async function calcularTablero(cliente: {
   const datosCliente = { nombre: cliente.nombre, slug: cliente.slug };
   const demo = fuentes.find((f) => f.config.kind === "demo");
   if (demo && demo.config.kind === "demo") {
-    return tableroDesdeDemo({ cliente: datosCliente, escenario: demo.config.escenario, ahora });
+    return tableroDesdeDemo({
+      cliente: datosCliente,
+      escenario: demo.config.escenario,
+      ahora,
+      seleccion,
+    });
   }
 
   // Fuentes reales desde la BD. Sin sincronizar → null.
@@ -184,6 +220,7 @@ async function calcularTablero(cliente: {
 
   return construirTablero({
     cliente: datosCliente,
+    seleccion,
     ahora: momentoDelTablero([ga4?.snapshot.obtenidoEn, metaAds?.snapshot.obtenidoEn], ahora),
     snapshots: {
       ...(ga4 ? { ga4: ga4.snapshot } : {}),
@@ -212,6 +249,75 @@ async function calcularTablero(cliente: {
 export function momentoDelTablero(sincronizaciones: (string | undefined)[], ahora: Date): Date {
   const fechas = sincronizaciones.filter((s): s is string => s !== undefined).sort();
   return fechas.length > 0 ? new Date(fechas[0]!) : ahora;
+}
+
+/**
+ * Datos LIGEROS de la cabecera del workspace (los pinta el layout, que persiste al cambiar de
+ * sección): no calcula el tablero ni depende del periodo. `momento` es el mismo instante con el
+ * que calcularTablero resuelve el periodo (momentoDelTablero sobre las syncs reales, o ahora en
+ * la demo): la UI lo pasa a resolverPeriodo/limitesDelPeriodo (lib/rules/periodos, puras) y
+ * obtiene exactamente el mismo periodo y límites que el servidor.
+ * requireUser + puedeVerCliente: otro workspace o archivado → null (la página responde 404).
+ *
+ * Limitación conocida (rara): lee syncedAt directo, sin la validación Zod de las lecturas ni su
+ * transacción. Si un snapshot guardado no cumple el contrato (la lectura lo descarta) o una sync
+ * escribe a la vez, la cabecera podría mostrar un periodo de un día distinto al de los datos.
+ */
+export async function obtenerCabeceraCliente(slug: string): Promise<{
+  cliente: { nombre: string; slug: string; logoVersion: string | null };
+  esDemo: boolean;
+  momento: string;
+} | null> {
+  const usuario = await requireUser();
+  const [cliente] = await db()
+    .select({ id: clients.id, nombre: clients.name, slug: clients.slug })
+    .from(clients)
+    .where(and(eq(clients.slug, slug), isNull(clients.archivedAt)))
+    .limit(1);
+  if (!cliente || !puedeVerCliente(usuario, cliente.id)) return null;
+
+  const [fuentes, [logo], [ga4], [meta]] = await Promise.all([
+    db()
+      .select({ kind: dataSources.kind })
+      .from(dataSources)
+      .where(and(eq(dataSources.clientId, cliente.id), eq(dataSources.enabled, true))),
+    db()
+      .select({ updatedAt: clientLogos.updatedAt })
+      .from(clientLogos)
+      .where(eq(clientLogos.clientId, cliente.id))
+      .limit(1),
+    db()
+      .select({ syncedAt: ga4Totales.syncedAt })
+      .from(ga4Totales)
+      .where(and(eq(ga4Totales.clientId, cliente.id), eq(ga4Totales.tipo, "historico")))
+      .limit(1),
+    db()
+      .select({ syncedAt: metaAdsAlcance.syncedAt })
+      .from(metaAdsAlcance)
+      .where(and(eq(metaAdsAlcance.clientId, cliente.id), eq(metaAdsAlcance.tipo, "historico")))
+      .limit(1),
+  ]);
+  const ahora = new Date();
+  const esDemo = fuentes.some((f) => f.kind === "demo");
+  const activa = (k: string) => fuentes.some((f) => f.kind === k);
+  const momento = esDemo
+    ? ahora
+    : momentoDelTablero(
+        [
+          activa("ga4") ? ga4?.syncedAt.toISOString() : undefined,
+          activa("meta_ads") ? meta?.syncedAt.toISOString() : undefined,
+        ],
+        ahora,
+      );
+  return {
+    cliente: {
+      nombre: cliente.nombre,
+      slug: cliente.slug,
+      logoVersion: logo ? logo.updatedAt.toISOString() : null,
+    },
+    esDemo,
+    momento: momento.toISOString(),
+  };
 }
 
 /** Clientes activos, por nombre (para /clientes y el selector). */

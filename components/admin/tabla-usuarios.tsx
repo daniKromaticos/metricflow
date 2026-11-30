@@ -8,48 +8,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { ClienteAsignable, EstadoUsuario, UsuarioListado } from "@/lib/admin/tipos";
-import type { SeccionTablero } from "@/lib/contracts";
 import { AccionesUsuario } from "./acciones-usuario";
-import { ETIQUETA_ROL, ETIQUETA_SECCION_CORTA } from "./etiquetas";
+import { ETIQUETA_ROL } from "./etiquetas";
 import { UltimaConexion } from "./ultima-conexion";
-
-const MAX_CHIPS = 3;
 
 const ESTADO: Record<EstadoUsuario, { texto: string; punto: string }> = {
   activo: { texto: "Activo", punto: "bg-emerald-500" },
   desactivado: { texto: "Desactivado", punto: "bg-destructive" },
   pendiente: { texto: "Pendiente de aceptar", punto: "bg-amber-500" },
 };
-
-function Secciones({ usuario }: { usuario: UsuarioListado }) {
-  if (usuario.rol !== "cliente") {
-    return <span className="text-xs text-muted-foreground">Todas</span>;
-  }
-  const visibles = usuario.secciones.slice(0, MAX_CHIPS);
-  const resto: SeccionTablero[] = usuario.secciones.slice(MAX_CHIPS);
-  return (
-    <ul className="flex max-w-56 flex-wrap gap-1" aria-label="Secciones permitidas">
-      {visibles.map((s) => (
-        <li key={s}>
-          <Badge variant="secondary" className="h-5 px-1.5 text-[0.7rem]">
-            {ETIQUETA_SECCION_CORTA[s]}
-          </Badge>
-        </li>
-      ))}
-      {resto.length > 0 ? (
-        <li>
-          <Badge
-            variant="secondary"
-            className="h-5 px-1.5 text-[0.7rem]"
-            title={resto.map((s) => ETIQUETA_SECCION_CORTA[s]).join(", ")}
-          >
-            +{resto.length}
-          </Badge>
-        </li>
-      ) : null}
-    </ul>
-  );
-}
 
 /** Tabla de usuarios. Los admins de arranque van marcados y sin acciones. */
 export function TablaUsuarios({
@@ -68,7 +35,6 @@ export function TablaUsuarios({
           <TableHead>Email</TableHead>
           <TableHead>Rol</TableHead>
           <TableHead>Cliente</TableHead>
-          <TableHead>Secciones</TableHead>
           <TableHead>Estado</TableHead>
           <TableHead>Última conexión</TableHead>
           <TableHead className="hidden md:table-cell">Invitado por</TableHead>
@@ -95,9 +61,6 @@ export function TablaUsuarios({
               <span className="block truncate" title={u.clienteNombre ?? undefined}>
                 {u.clienteNombre ?? "—"}
               </span>
-            </TableCell>
-            <TableCell>
-              <Secciones usuario={u} />
             </TableCell>
             <TableCell>
               <span className="inline-flex items-center gap-1.5 text-sm">

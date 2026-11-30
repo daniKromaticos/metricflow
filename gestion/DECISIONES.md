@@ -174,3 +174,37 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Decisión:** la sección Anuncios muestra las campañas no archivadas de la cuenta más las que tuvieron actividad en el periodo, con estado (solo lectura, sin interruptor), resultado según `results.indicator` de Meta, coste por resultado = gasto / resultados (recalculado, nunca sumado), presupuesto, alcance exacto por campaña, clics (todos), CTR (todos), visitas al perfil de Instagram (`instagram_profile_visits`) y visitas a la página de destino. El presupuesto solo lo ve la agencia: lib/tablero.ts lo pone a null para el rol cliente. Presupuesto en conjuntos de anuncios = «Con el presupuesto del conjunto de anuncios», sin sumar los conjuntos. La rama feat/tabla-campanas va apilada sobre feat/reglas (PR #19) porque las dos tocan tablero-anuncios.ts. Los totales se calculan sobre todas las campañas (la tabla muestra máximo 100) y `mixto` distingue «Conversiones múltiples» de «sin resultados». La migración 0009 borra el alcance 'historico' para que la siguiente sync rellene las columnas nuevas en toda la ventana: hasta entonces la sección sale «sin sincronizar», que es mejor que cifras infravaloradas. La columna de presupuesto solo se pinta con presupuestoVisible === true.
 **Por qué:** el equipo trabaja con la vista de Meta. `results` reproduce exactamente sus cifras, mientras que `optimization_goal` a nivel campaña da NONE cuando los conjuntos tienen metas distintas. El token solo tiene ads_read.
 **Descartado:** interruptor de activar o pausar (requiere permiso de escritura); deducir el resultado de `optimization_goal`; sumar los presupuestos de los conjuntos (otra llamada a la API, y Meta tampoco lo hace).
+
+## 2026-11-30 · Vista de cliente única, filtro de periodo por presets y sin ceros para el cliente
+**Decisión:**
+- (a) El rol cliente solo ve el Resumen; se eliminan los permisos por sección. La columna `usuarios.secciones` se conserva pero se ignora, y para un cliente siempre vale `['resumen']`. La decisión se toma en el servidor (`lib/auth/autorizacion.ts` + `recortarTablero`).
+- (b) El Resumen pasa a grupos de KPI: Meta Ads (gasto, resultados o compras si hay mezcla, coste por resultado, ROAS, alcance), GA4 (usuarios, sesiones, conversiones, usuarios y sesiones orgánicos) y SEO (clics, impresiones, CTR, posición). La visibilidad en IA sale del Resumen. El cliente no recibe la evolución mensual.
+- (c) El filtro de periodo global usa presets exactos (7d, 28d, 90d, este mes, mes pasado), cada uno comparado con su anterior. Las syncs precalculan los valores exactos por preset. «Este mes» va del día 1 del mes de ayer hasta ayer; su anterior son los mismos días del mes previo.
+- (d) Al cliente no le llegan los KPI con valor 0 o sin dato, ni los grupos sin conectar o vacíos (filtro en el servidor). La agencia lo ve todo, para detectar conexiones rotas.
+- (e) Las páginas más visitadas de GA4 solo son exactas para 28 días; con otro preset se muestran vacías y con un aviso.
+- (f) El día 1 de cada mes, «Este mes» es el mes anterior completo, porque ayer pertenece a ese mes, y «Mes pasado» es el previo. Es intencional: todos los presets terminan ayer.
+- (g) El cliente sí ve el gasto, el coste por resultado, el ROAS y el alcance de Meta. Lo eligió el usuario. Los presupuestos de campaña no le llegan.
+
+**Por qué:** (a) ahorra pensar privilegios por persona. (c) el rango libre se descartó porque los usuarios de GA4 y el alcance de Meta no son sumables. (d) ocultar en la UI no protege: el dato tendría que viajar al navegador.
+
+**Descartado:** rango libre de fechas para el filtro de periodo (c), porque los usuarios de GA4 y el alcance de Meta no son sumables.
+
+## 2026-11-30 · Indicadores de ecommerce de GA4 y periodo personalizado
+**Decisión:**
+- (a) El embudo se basa en recuentos de eventos estándar de GA4 (eventCount por eventName) y no en las métricas addToCarts/checkouts, para que los cuatro eventos tengan la misma semántica. Las compras son transacciones.
+- (b) Si un evento no se envía, el indicador vale 0. El cliente no lo ve (se ocultan los ceros) y la agencia sí, con un aviso. Beco no envía view_item ni add_to_wishlist (verificado con datos reales el 2026-11-30).
+- (c) En el Resumen hay un grupo Ecommerce separado de Tráfico. Tráfico deja de mostrar conversiones (los eventos clave de GA4 mezclan conversiones de anuncios). La tasa de conversión es compras / sesiones.
+- (d) Se admite un periodo personalizado, además de los presets. El servidor lo normaliza y nunca falla. Usuarios y alcance salen estimados y se marcan «aprox.». Las páginas top de GA4 solo existen para 28 días. Para el calendario se usó el input date nativo, sin añadir dependencias.
+- (e) Riesgo de despliegue de la 0011: borra el 'historico' de GA4 para forzar el relleno. Si una sync con código viejo corre entre la migración y el despliegue, el embudo queda en 0 en todo el histórico. Por eso se migra en el mismo despliegue y no hay syncs programadas.
+
+**Por qué:** (a) los cuatro eventos son comparables entre sí. (c) los eventos clave de GA4 mezclan conversiones de anuncios, así que Tráfico no puede mostrarlas. (d) usuarios y alcance no son sumables, por eso salen estimados.
+
+**Descartado:** las métricas addToCarts y checkouts de GA4, por no tener la misma semántica en los cuatro eventos (a).
+
+## 2026-11-30 · Calendario, cabecera persistente y tour de bienvenida
+**Decisión:**
+- (a) El selector de periodo pasa a usar react-day-picker 10, a petición del usuario, porque los inputs nativos no le funcionaban. El Popover es de base-ui. La URL y la normalización en el servidor no cambian.
+- (b) La cabecera vuelve al layout para que no se recargue al navegar. El periodo se calcula en el cliente con las mismas funciones puras y el mismo `momento` que el servidor. Limitación conocida: momento lee syncedAt sin validar el snapshot, lo que es un caso raro.
+- (c) View Transitions sin flag experimental, solo en el contenido, y respetando prefers-reduced-motion.
+- (d) Tour: se muestra automáticamente al rol cliente cuando tour_visto_en es NULL (también a los clientes que ya existen, porque para ellos es nuevo). Se marca como visto al terminar o al cerrar. Cualquiera puede relanzarlo con «Ver recorrido». Los pasos cuyo elemento no está en el DOM se omiten.
+- (e) Los textos de ayuda y del tour van en la UI, porque son textos y no cálculos.

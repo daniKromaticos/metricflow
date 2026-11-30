@@ -56,11 +56,13 @@ describe("obtenerDiario", () => {
       .mockResolvedValueOnce([fx.paginaUno])
       .mockResolvedValueOnce([fx.paginaDos])
       .mockResolvedValueOnce([fx.totales])
-      .mockResolvedValueOnce([fx.paginas]);
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
 
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
 
-    expect(runReport).toHaveBeenCalledTimes(4);
+    // 2 páginas del diario + totales + páginas + embudo.
+    expect(runReport).toHaveBeenCalledTimes(5);
     expect(runReport.mock.calls[0]![0]).toMatchObject({
       property: "properties/111111111",
       limit: 100000,
@@ -117,7 +119,8 @@ describe("obtenerDiario", () => {
     runReport
       .mockResolvedValueOnce([fx.respuestaImposible])
       .mockResolvedValueOnce([fx.totales])
-      .mockResolvedValueOnce([fx.paginas]);
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
     await expect(crearFuenteGa4().obtenerDiario(consulta)).rejects.toThrow(/formato inesperado/);
   });
 
@@ -177,7 +180,8 @@ describe("obtenerDiario: casos límite", () => {
         },
       ])
       .mockResolvedValueOnce([fx.totales])
-      .mockResolvedValueOnce([fx.paginas]);
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
     expect(snap.filas).toHaveLength(2);
     expect(snap.filas[0]).toMatchObject({
@@ -194,7 +198,8 @@ describe("obtenerDiario: casos límite", () => {
     runReport
       .mockResolvedValueOnce([{ rows: [fila("", "5", "")], rowCount: 1, metadata: fx.metadata }])
       .mockResolvedValueOnce([fx.totales])
-      .mockResolvedValueOnce([fx.paginas]);
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
     expect(snap.filas[0]).toMatchObject({ canal: "(not set)", campana: "(not set)" });
   });
@@ -205,6 +210,112 @@ describe("obtenerDiario: casos límite", () => {
     ]);
     await expect(crearFuenteGa4().obtenerDiario(consulta)).rejects.toThrow(/demasiadas filas/);
     expect(runReport).toHaveBeenCalledTimes(50);
+  });
+});
+
+describe("obtenerDiario: embudo de ecommerce", () => {
+  it("pide eventCount por eventName con inListFilter y lo fusiona por día × canal × campaña", async () => {
+    runReport
+      .mockResolvedValueOnce([fx.paginaUno])
+      .mockResolvedValueOnce([fx.paginaDos])
+      .mockResolvedValueOnce([fx.totales])
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosEmbudo]);
+
+    const snap = await crearFuenteGa4().obtenerDiario(consulta);
+
+    // 2 páginas del diario + totales + páginas + 1 del embudo.
+    expect(runReport).toHaveBeenCalledTimes(5);
+    expect(runReport.mock.calls[4]![0]).toMatchObject({
+      dimensions: [
+        { name: "date" },
+        { name: "sessionDefaultChannelGroup" },
+        { name: "sessionCampaignName" },
+        { name: "eventName" },
+      ],
+      metrics: [{ name: "eventCount" }],
+      dimensionFilter: {
+        filter: {
+          fieldName: "eventName",
+          inListFilter: {
+            values: ["view_item", "add_to_cart", "add_to_wishlist", "begin_checkout"],
+          },
+        },
+      },
+      offset: 0,
+    });
+    const organica = snap.filas.find((f) => f.canal === "Organic Search")!;
+    expect(organica).toMatchObject({
+      sesiones: 120,
+      vistasProducto: 40,
+      agregadosCarrito: 14,
+      agregadosFavoritos: 0,
+      iniciosCheckout: 5,
+    });
+    // Filas sin eventos: embudo en 0 (page_view no es del embudo y se ignora).
+    expect(snap.filas.find((f) => f.canal === "Direct")).toMatchObject({
+      vistasProducto: 0,
+      agregadosCarrito: 0,
+      agregadosFavoritos: 0,
+      iniciosCheckout: 0,
+    });
+    // Clave solo presente en el informe de eventos: entra con el resto a 0.
+    expect(snap.filas).toHaveLength(5);
+    expect(snap.filas.find((f) => f.canal === "Email")).toEqual({
+      fecha: "2026-11-20",
+      canal: "Email",
+      campana: "lanzamiento",
+      sesiones: 0,
+      usuariosActivos: 0,
+      usuariosNuevos: 0,
+      sesionesConInteraccion: 0,
+      eventosClave: 0,
+      transacciones: 0,
+      ingresos: 0,
+      vistasProducto: 0,
+      agregadosCarrito: 0,
+      agregadosFavoritos: 3,
+      iniciosCheckout: 0,
+      tiempoInteraccionSeg: 0,
+    });
+  });
+
+  it("sin eventos en el informe, todo el embudo vale 0 sin error", async () => {
+    runReport
+      .mockResolvedValueOnce([fx.paginaUno])
+      .mockResolvedValueOnce([fx.paginaDos])
+      .mockResolvedValueOnce([fx.totales])
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
+    const snap = await crearFuenteGa4().obtenerDiario(consulta);
+    expect(
+      snap.filas.every(
+        (f) =>
+          f.vistasProducto + f.agregadosCarrito + f.agregadosFavoritos + f.iniciosCheckout === 0,
+      ),
+    ).toBe(true);
+  });
+
+  it("pagina el informe de eventos y suma las filas de una misma clave", async () => {
+    const e = (nombre: string, n: string) => ({
+      dimensionValues: [
+        { value: "20261120" },
+        { value: "Organic Search" },
+        { value: "(organic)" },
+        { value: nombre },
+      ],
+      metricValues: [{ value: n }],
+    });
+    runReport
+      .mockResolvedValueOnce([fx.paginaUno])
+      .mockResolvedValueOnce([fx.paginaDos])
+      .mockResolvedValueOnce([fx.totales])
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([{ rows: [e("add_to_cart", "4")], rowCount: 2 }])
+      .mockResolvedValueOnce([{ rows: [e("add_to_cart", "6")], rowCount: 2 }]);
+    const snap = await crearFuenteGa4().obtenerDiario(consulta);
+    expect(runReport.mock.calls[5]![0]).toMatchObject({ offset: 1 });
+    expect(snap.filas.find((f) => f.canal === "Organic Search")!.agregadosCarrito).toBe(10);
   });
 });
 
@@ -245,21 +356,25 @@ describe("obtenerDiario: rowCount ausente", () => {
       .mockResolvedValueOnce([{ rows: completa, metadata: fx.metadata }])
       .mockResolvedValueOnce([{ rows: [f(100_000)], metadata: fx.metadata }])
       .mockResolvedValueOnce([fx.totales])
-      .mockResolvedValueOnce([fx.paginas]);
+      .mockResolvedValueOnce([fx.paginas])
+      .mockResolvedValueOnce([fx.eventosVacio]);
 
     const snap = await crearFuenteGa4().obtenerDiario(consulta);
 
     expect(snap.filas).toHaveLength(100_001);
     expect(runReport.mock.calls[1]![0]).toMatchObject({ offset: 100_000 });
-  });
+  }, 30_000); // Genera muchas filas: bajo carga del gate puede superar los 5 s por defecto.
 });
 
 describe("obtenerTotales", () => {
   const consultaTotales = {
     propiedadId: "111111111",
-    historico: { desde: "2025-12-01", hasta: "2026-11-26" },
-    actual: { desde: "2026-10-29", hasta: "2026-11-25" },
-    anterior: { desde: "2026-10-01", hasta: "2026-10-28" },
+    rangos: [
+      { desde: "2025-12-01", hasta: "2026-11-26" },
+      { desde: "2026-10-29", hasta: "2026-11-25" },
+      { desde: "2026-10-01", hasta: "2026-10-28" },
+    ],
+    rangoPaginas: { desde: "2026-10-29", hasta: "2026-11-25" },
   };
 
   it("pide todo en un solo batchRunReports y asigna cada rango por su índice", async () => {
@@ -287,16 +402,61 @@ describe("obtenerTotales", () => {
     });
 
     expect(t.zonaHoraria).toBe("Europe/Madrid");
-    expect(t.historico).toEqual({
-      ...consultaTotales.historico,
+    expect(t.usuarios[0]).toEqual({
+      ...consultaTotales.rangos[0],
       usuariosActivos: 5000,
       usuariosOrganicos: 2100,
     });
-    expect(t.actual).toMatchObject({ usuariosActivos: 450, usuariosOrganicos: 190 });
+    expect(t.usuarios[1]).toMatchObject({ usuariosActivos: 450, usuariosOrganicos: 190 });
     // Sin fila orgánica para el rango 2: vale 0.
-    expect(t.anterior).toMatchObject({ usuariosActivos: 410, usuariosOrganicos: 0 });
+    expect(t.usuarios[2]).toMatchObject({ usuariosActivos: 410, usuariosOrganicos: 0 });
     expect(t.paginas).toHaveLength(2);
     expect(t.paginas[0]).toMatchObject({ ruta: "/", vistas: 900 });
+  });
+
+  it("11 rangos: informes de 4 dateRanges y 2 llamadas batchRunReports (5 + 2 informes)", async () => {
+    const rangos = Array.from({ length: 11 }, (_, i) => ({
+      desde: `2026-01-${String(i + 1).padStart(2, "0")}`,
+      hasta: `2026-02-${String(i + 1).padStart(2, "0")}`,
+    }));
+    let contador = 0;
+    // Respuesta sintética: activos = 100 + índice global; orgánicos = 10 + índice global.
+    batchRunReports.mockImplementation(
+      async ({ requests }: { requests: { dateRanges: unknown[] }[] }) => {
+        const base = contador;
+        contador += requests.length;
+        const reports = requests.map((r, i) => {
+          if ("dimensions" in r) {
+            return { metadata: { timeZone: "Europe/Madrid" }, rows: [] };
+          }
+          return {
+            metadata: { timeZone: "Europe/Madrid" },
+            rows: r.dateRanges.map((_, k) => ({
+              dimensionValues: [{ value: `date_range_${k}` }],
+              // base según el informe: informes 0-2 son "todos"; 3-5, orgánicos (en el 1.er lote 0-4).
+              metricValues: [{ value: String(base + i) }],
+            })),
+          };
+        });
+        return [{ reports }];
+      },
+    );
+
+    const t = await crearFuenteGa4().obtenerTotales({ ...consultaTotales, rangos });
+
+    expect(batchRunReports).toHaveBeenCalledTimes(2);
+    const lotes = batchRunReports.mock.calls.map(
+      (c) => c[0].requests as { dateRanges: unknown[] }[],
+    );
+    expect(lotes.map((l) => l.length)).toEqual([5, 2]);
+    for (const l of lotes) for (const r of l) expect(r.dateRanges.length).toBeLessThanOrEqual(4);
+    expect(lotes.flat().map((r) => r.dateRanges.length)).toEqual([4, 4, 3, 4, 4, 3, 1]);
+    expect(t.usuarios).toHaveLength(11);
+    expect(t.usuarios.map((u) => u.desde)).toEqual(rangos.map((r) => r.desde));
+    // Informes 0,1,2 = todos (índice del informe); 3,4,5 = orgánicos.
+    expect(t.usuarios[0]).toMatchObject({ usuariosActivos: 0, usuariosOrganicos: 3 });
+    expect(t.usuarios[5]).toMatchObject({ usuariosActivos: 1, usuariosOrganicos: 4 });
+    expect(t.usuarios[10]).toMatchObject({ usuariosActivos: 2, usuariosOrganicos: 5 });
   });
 
   it("traduce errores de cuota a un ErrorGa4 en español", async () => {
@@ -334,19 +494,19 @@ describe("obtenerTotales", () => {
     }
   });
 
-  it("sin filas devuelve 0 en los tres rangos", async () => {
+  it("sin filas devuelve 0 en todos los rangos", async () => {
     batchRunReports.mockResolvedValueOnce([
       { reports: [{ rows: [] }, { rows: [] }, { rows: [] }] },
     ]);
     const t = await crearFuenteGa4().obtenerTotales(consultaTotales);
-    expect([t.historico, t.actual, t.anterior].map((r) => r.usuariosActivos)).toEqual([0, 0, 0]);
+    expect(t.usuarios.map((r) => r.usuariosActivos)).toEqual([0, 0, 0]);
   });
 
   it("rechaza un rango invertido antes de llamar a Google", async () => {
     await expect(
       crearFuenteGa4().obtenerTotales({
         ...consultaTotales,
-        actual: { desde: "2026-11-25", hasta: "2026-10-29" },
+        rangos: [{ desde: "2026-11-25", hasta: "2026-10-29" }],
       }),
     ).rejects.toThrow();
     expect(batchRunReports).not.toHaveBeenCalled();

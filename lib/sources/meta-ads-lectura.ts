@@ -10,6 +10,7 @@ import {
 } from "@/db/schema";
 import { MetaAdsSnapshot } from "@/lib/contracts";
 import { type BaseDeDatos, datosParaLog } from "./meta-ads-sync";
+import { rangosUnicos } from "./tipos-periodo";
 
 /**
  * Reconstruye el MetaAdsSnapshot del tablero a partir de lo sincronizado en la BD.
@@ -103,7 +104,10 @@ async function leerEnTransaccion(
       resultados: f.results,
       tipoResultado: f.resultIndicator,
     })),
-    alcancePorRango: alcances.map((a) => ({ desde: a.desde, hasta: a.hasta, alcance: a.reach })),
+    // Sin rangos repetidos (dos presets pueden compartirlo).
+    alcancePorRango: rangosUnicos(
+      alcances.map((a) => ({ desde: a.desde, hasta: a.hasta, alcance: a.reach })),
+    ),
     campanas: campanas.map((c) => ({
       campanaId: c.campaignId,
       nombre: c.name,
@@ -113,12 +117,14 @@ async function leerEnTransaccion(
           ? { tipo: "conjuntos" }
           : { tipo: c.budgetType, importe: c.budgetAmount ?? 0 },
     })),
-    alcancePorCampana: alcancesCampana.map((a) => ({
-      campanaId: a.campaignId,
-      desde: a.desde,
-      hasta: a.hasta,
-      alcance: a.reach,
-    })),
+    alcancePorCampana: [
+      ...new Map(
+        alcancesCampana.map((a) => [
+          `${a.campaignId}|${a.desde}|${a.hasta}`,
+          { campanaId: a.campaignId, desde: a.desde, hasta: a.hasta, alcance: a.reach },
+        ]),
+      ).values(),
+    ],
     obtenidoEn: historico.syncedAt.toISOString(),
   });
 

@@ -163,7 +163,7 @@ describe("invitarUsuario", () => {
     });
   });
 
-  it("cliente: guarda su cliente y secciones", async () => {
+  it("cliente: guarda su cliente y siempre la sección Resumen (ignora secciones enviadas)", async () => {
     const c = await crearCliente();
     const { admin, nuevoId } = authFalso();
     await invitarUsuario(
@@ -175,7 +175,7 @@ describe("invitarUsuario", () => {
     expect(await fila(nuevoId)).toMatchObject({
       rol: "cliente",
       clientId: c.id,
-      secciones: ["resumen", "seo"],
+      secciones: ["resumen"],
     });
   });
 
@@ -315,16 +315,10 @@ describe("invitarUsuario", () => {
     expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
   });
 
-  it("valida con el contrato (cliente sin secciones)", async () => {
-    const c = await crearCliente();
+  it("valida con el contrato (cliente sin cliente)", async () => {
     const { admin } = authFalso();
     await expect(
-      invitarUsuario(
-        baseDeDatos,
-        admin,
-        { email: "c@marca.com", rol: "cliente", clienteId: c.id, secciones: [] },
-        ctx,
-      ),
+      invitarUsuario(baseDeDatos, admin, { email: "c@marca.com", rol: "cliente" }, ctx),
     ).rejects.toThrow();
   });
 
@@ -359,7 +353,7 @@ describe("actualizarUsuario", () => {
       { rol: "cliente", clienteId: c.id, secciones: ["geo"] },
       ctx,
     );
-    expect(await fila(id)).toMatchObject({ rol: "cliente", clientId: c.id, secciones: ["geo"] });
+    expect(await fila(id)).toMatchObject({ rol: "cliente", clientId: c.id, secciones: ["resumen"] });
     await actualizarUsuario(baseDeDatos, id, { rol: "equipo" }, ctx);
     expect(await fila(id)).toMatchObject({ rol: "equipo", clientId: null, secciones: [] });
   });

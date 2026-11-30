@@ -27,3 +27,8 @@ Una línea por lección no obvia. Formato: `- AAAA-MM-DD · lección (contexto b
 - 2026-11-30 · `optimization_goal` a nivel campaña da NONE si los conjuntos tienen metas distintas: el tipo de resultado sale de `results[0].indicator` (T-65a)
 - 2026-11-30 · Si añades columnas a una tabla con sync incremental, fuerza un relleno completo en la migración; si no, los días viejos quedan con el default para siempre (T-65)
 - 2026-11-30 · La Graph API auto-actualiza v26.0 a v27.0 con la cabecera x-ad-api-version-warning y los paging.next ya traen /v27.0/ (T-65a)
+- 2026-11-30 · GA4 batchRunReports admite 5 informes por lote; el tope de 4 dateRanges por informe no figura en la referencia REST, así que se usa como límite conservador. El índice date_range_N es local a cada informe: al trocear, reindexar
+- 2026-11-30 · Meta: no lanzar decenas de GET en paralelo; usar un único limitador compartido por sync (4) para el alcance de cuenta y el de campañas, porque un limitador por grupo suma concurrencias
+- 2026-11-30 · Si varios presets comparten rango, se pide una sola vez a la API y se guarda una fila por tipo ('<preset>:actual|anterior'), no una por rango (T-76)
+- 2026-11-30 · Al cambiar los tipos guardados, la migración renombra las filas viejas (UPDATE) en vez de borrarlas, para no perder cifras exactas hasta la próxima sync (T-76)
+- 2026-11-30 · Si unas métricas no tienen métrica propia en GA4 (view_item, add_to_wishlist), usa un informe aparte con eventCount × eventName e inListFilter, fusionado por la clave de la fila: no mezcla semánticas ni depende de compatibilidad con dimensiones de sesión. El informe no devuelve los eventos ausentes: trátalos como 0

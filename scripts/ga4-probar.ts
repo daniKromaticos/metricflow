@@ -37,6 +37,20 @@ async function main() {
   console.log(`  Sesiones: ${sesiones}`);
   console.log(`  Usuarios activos (rango): ${snapshot.usuariosActivosTotales}`);
   console.log(`  Ingresos: ${ingresos.toFixed(2)} ${snapshot.moneda}`);
+  const suma = (
+    campo:
+      | "vistasProducto"
+      | "agregadosCarrito"
+      | "agregadosFavoritos"
+      | "iniciosCheckout"
+      | "transacciones",
+  ) => snapshot.filas.reduce((s, f) => s + f[campo], 0);
+  console.log("  Embudo (eventos):");
+  console.log(`    Vistas de producto (view_item): ${suma("vistasProducto")}`);
+  console.log(`    Agregados al carrito (add_to_cart): ${suma("agregadosCarrito")}`);
+  console.log(`    Agregados a favoritos (add_to_wishlist): ${suma("agregadosFavoritos")}`);
+  console.log(`    Inicios de checkout (begin_checkout): ${suma("iniciosCheckout")}`);
+  console.log(`    Compras (transacciones): ${suma("transacciones")}`);
   console.log(`  Zona horaria: ${snapshot.zonaHoraria}`);
 }
 

@@ -2,7 +2,7 @@ import "server-only";
 
 import { asc, eq, isNull, sql } from "drizzle-orm";
 import { clients, usuarios } from "@/db/schema";
-import { DatosUsuario, type SeccionTablero } from "@/lib/contracts";
+import { DatosUsuario, SECCIONES_CLIENTE, type SeccionTablero } from "@/lib/contracts";
 import type { BaseDeDatos } from "@/lib/sources/ga4-sync";
 import type { ClienteAsignable, UsuarioListado } from "./tipos";
 
@@ -346,7 +346,7 @@ export async function invitarUsuario(
       email: datos.email,
       rol: datos.rol,
       clientId: datos.rol === "cliente" ? datos.clienteId : null,
-      secciones: datos.rol === "cliente" ? datos.secciones : [],
+      secciones: datos.rol === "cliente" ? [...SECCIONES_CLIENTE] : [],
       activo: true,
       invitadoPor: ctx.actor.email,
     });
@@ -368,7 +368,7 @@ export async function invitarUsuario(
   return { id, correoEnviado: nuevo, vinculada: !nuevo };
 }
 
-/** Cambia rol, cliente y secciones. El email no se cambia. */
+/** Cambia rol y cliente (un cliente siempre queda con SECCIONES_CLIENTE). El email no se cambia. */
 export async function actualizarUsuario(
   baseDeDatos: BaseDeDatos,
   id: string,
@@ -387,7 +387,7 @@ export async function actualizarUsuario(
     .set({
       rol: datos.rol,
       clientId: datos.rol === "cliente" ? datos.clienteId : null,
-      secciones: datos.rol === "cliente" ? datos.secciones : [],
+      secciones: datos.rol === "cliente" ? [...SECCIONES_CLIENTE] : [],
     })
     .where(eq(usuarios.id, id));
 }

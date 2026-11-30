@@ -3,7 +3,7 @@ import "server-only";
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { dataSources, ga4Daily, ga4Paginas, ga4Totales } from "@/db/schema";
 import { Ga4Snapshot } from "@/lib/contracts";
-import { type BaseDeDatos, datosParaLog } from "./ga4-sync";
+import { type BaseDeDatos, datosParaLog, TIPO_PAGINAS } from "./ga4-sync";
 
 /**
  * Reconstruye el Ga4Snapshot del tablero a partir de lo sincronizado en la BD.
@@ -67,21 +67,27 @@ async function leerEnTransaccion(
     .orderBy(desc(ga4Paginas.views), asc(ga4Paginas.path))
     .limit(100);
 
-  const rango = (tipo: string) => {
-    const t = totales.find((x) => x.tipo === tipo);
-    return t
-      ? [
-          {
-            desde: t.desde,
-            hasta: t.hasta,
-            usuariosActivos: t.activeUsers,
-            usuariosOrganicos: t.organicActiveUsers,
-          },
-        ]
-      : [];
-  };
+  // Todas las filas que no son el histórico, sin rangos repetidos (dos presets pueden compartirlo);
+  // el histórico va al final.
+  const vistos = new Set<string>();
+  const usuariosPorRango = [
+    ...totales.filter((t) => t.tipo !== "historico").sort((x, y) => x.tipo.localeCompare(y.tipo)),
+    historico,
+  ]
+    .filter((t) => {
+      const clave = `${t.desde}|${t.hasta}`;
+      if (vistos.has(clave)) return false;
+      vistos.add(clave);
+      return true;
+    })
+    .map((t) => ({
+      desde: t.desde,
+      hasta: t.hasta,
+      usuariosActivos: t.activeUsers,
+      usuariosOrganicos: t.organicActiveUsers,
+    }));
 
-  const actual = totales.find((t) => t.tipo === "actual");
+  const actual = totales.find((t) => t.tipo === TIPO_PAGINAS);
   const resultado = Ga4Snapshot.safeParse({
     propiedadId: origen.config.propertyId,
     moneda: historico.currency,
@@ -99,6 +105,10 @@ async function leerEnTransaccion(
       eventosClave: f.keyEvents,
       transacciones: f.transactions,
       ingresos: f.revenue,
+      vistasProducto: f.itemViews,
+      agregadosCarrito: f.addToCarts,
+      agregadosFavoritos: f.addToWishlists,
+      iniciosCheckout: f.beginCheckouts,
       tiempoInteraccionSeg: f.engagementSeconds,
     })),
     paginas: paginas.map((p) => ({
@@ -110,7 +120,7 @@ async function leerEnTransaccion(
     })),
     ...(actual ? { rangoPaginas: { desde: actual.desde, hasta: actual.hasta } } : {}),
     usuariosActivosTotales: historico.activeUsers,
-    usuariosPorRango: [...rango("actual"), ...rango("anterior"), ...rango("historico")],
+    usuariosPorRango,
     obtenidoEn: historico.syncedAt.toISOString(),
   });
 

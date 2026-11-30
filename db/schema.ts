@@ -109,6 +109,8 @@ export const usuarios = pgTable(
     activo: boolean("activo").notNull().default(true),
     // Email del admin que lo invitó (auditoría).
     invitadoPor: text("invitado_por"),
+    // Cuándo vio (o cerró) el tour de bienvenida. NULL = aún no: al cliente se le muestra.
+    tourVistoEn: timestamp("tour_visto_en", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -181,7 +183,8 @@ export const dataSources = pgTable(
  * Una fila por cliente y tipo:
  * - `historico`: rango completo guardado en ga4_daily (su `desde` marca hasta dónde llega
  *   el histórico; la sync rellena si es posterior al inicio de las series del tablero).
- * - `actual` / `anterior`: periodo del tablero y el anterior en el momento de sincronizar.
+ * - `<preset>:actual` / `<preset>:anterior`: periodo de cada PresetPeriodo y su anterior en el
+ *   momento de sincronizar.
  */
 export const ga4Totales = pgTable(
   "ga4_totales",
@@ -203,7 +206,7 @@ export const ga4Totales = pgTable(
   (t) => [
     primaryKey({ columns: [t.clientId, t.tipo] }),
     check("ga4_totales_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
-    check("ga4_totales_tipo", sql`${t.tipo} IN ('historico', 'actual', 'anterior')`),
+    check("ga4_totales_tipo", sql`${t.tipo} = 'historico' OR ${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`),
     check("ga4_totales_rango", sql`${t.desde} <= ${t.hasta}`),
     check("ga4_totales_no_negativos", sql`${t.activeUsers} >= 0 AND ${t.organicActiveUsers} >= 0`),
   ],
@@ -285,7 +288,8 @@ export const metaAdsDaily = pgTable(
 
 /**
  * Alcance exacto por rango (personas únicas), calculado por Meta. Mismo esquema que
- * ga4_totales: tipo 'historico' (rango completo guardado), 'actual' y 'anterior'.
+ * ga4_totales: tipo 'historico' (rango completo guardado) y '<preset>:actual|anterior'
+ * por cada PresetPeriodo (lib/contracts/tablero.ts).
  */
 export const metaAdsAlcance = pgTable(
   "meta_ads_alcance",
@@ -304,7 +308,7 @@ export const metaAdsAlcance = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.clientId, t.tipo] }),
-    check("meta_ads_alcance_tipo", sql`${t.tipo} IN ('historico', 'actual', 'anterior')`),
+    check("meta_ads_alcance_tipo", sql`${t.tipo} = 'historico' OR ${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`),
     check("meta_ads_alcance_rango", sql`${t.desde} <= ${t.hasta}`),
     check("meta_ads_alcance_no_negativo", sql`${t.reach} >= 0`),
     check("meta_ads_alcance_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
@@ -343,7 +347,7 @@ export const metaAdsCampaigns = pgTable(
   ],
 ).enableRLS();
 
-/** Alcance exacto por campaña y rango (hoy solo tipo 'actual'). Se reemplaza en cada sync. */
+/** Alcance exacto por campaña y rango (tipo '<preset>:actual'). Se reemplaza en cada sync. */
 export const metaAdsAlcanceCampana = pgTable(
   "meta_ads_alcance_campana",
   {
@@ -359,7 +363,7 @@ export const metaAdsAlcanceCampana = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.clientId, t.campaignId, t.tipo] }),
-    check("meta_ads_alcance_campana_tipo", sql`${t.tipo} IN ('actual', 'anterior')`),
+    check("meta_ads_alcance_campana_tipo", sql`${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`),
     check("meta_ads_alcance_campana_rango", sql`${t.desde} <= ${t.hasta}`),
     check("meta_ads_alcance_campana_no_negativo", sql`${t.reach} >= 0`),
   ],
@@ -446,6 +450,12 @@ export const ga4Daily = pgTable(
     revenue: numeric("revenue", { precision: 14, scale: 2, mode: "number" }).notNull(),
     // Tiempo de interacción total en segundos (userEngagementDuration). Sumable.
     engagementSeconds: doublePrecision("engagement_seconds").notNull().default(0),
+    // Embudo de ecommerce: número de eventos view_item, add_to_cart, add_to_wishlist y
+    // begin_checkout (ver lib/contracts/ga4.ts). Sumables.
+    itemViews: integer("item_views").notNull().default(0),
+    addToCarts: integer("add_to_carts").notNull().default(0),
+    addToWishlists: integer("add_to_wishlists").notNull().default(0),
+    beginCheckouts: integer("begin_checkouts").notNull().default(0),
     // Moneda de la propiedad al sincronizar (ISO 4217).
     currency: text("currency").notNull(),
     syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
@@ -457,5 +467,9 @@ export const ga4Daily = pgTable(
       sql`${t.sessions} >= 0 AND ${t.activeUsers} >= 0 AND ${t.newUsers} >= 0 AND ${t.engagedSessions} >= 0 AND ${t.keyEvents} >= 0 AND ${t.transactions} >= 0 AND ${t.engagementSeconds} >= 0`,
     ),
     check("ga4_daily_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check(
+      "ga4_daily_embudo_no_negativos",
+      sql`${t.itemViews} >= 0 AND ${t.addToCarts} >= 0 AND ${t.addToWishlists} >= 0 AND ${t.beginCheckouts} >= 0`,
+    ),
   ],
 ).enableRLS();

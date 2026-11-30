@@ -9,10 +9,11 @@ import {
   metaAdsDaily,
 } from "@/db/schema";
 import type { FuenteMetaAds } from "@/lib/contracts";
-import { calcularPeriodo, hoyEnZona, ultimosMeses } from "@/lib/rules/periodos";
+import { hoyEnZona, ultimosMeses } from "@/lib/rules/periodos";
 import { type BaseDeDatos } from "./ga4-sync";
 import type { FuenteMetaAdsExtendida } from "./meta-ads";
 import { ErrorMetaAds } from "./meta-ads-errores";
+import { rangosDeTodosLosPresets, rangosUnicos } from "./tipos-periodo";
 
 export type { BaseDeDatos };
 
@@ -113,10 +114,12 @@ export async function sincronizarMetaAds(opciones: {
     const zona = fuente.obtenerCuenta ? (await fuente.obtenerCuenta(cuentaId)).zonaHoraria : "UTC";
     const hasta = hoyEnZona(ahora, zona || "UTC");
     const menor = (a: string, b: string) => (a < b ? a : b);
-    const periodo = calcularPeriodo(ahora);
+    const presets = rangosDeTodosLosPresets(ahora);
     const inicioSeries = `${ultimosMeses(ahora, 12)[0]}-01`;
-    const inicioHistorico =
-      inicioSeries < periodo.anteriorDesde ? inicioSeries : periodo.anteriorDesde;
+    // El histórico cubre la serie de 12 meses y el periodo anterior más antiguo de los presets.
+    const inicioHistorico = [inicioSeries, ...presets.map((r) => r.desde)].reduce((a, b) =>
+      a < b ? a : b,
+    );
 
     const [historicoGuardado] = await baseDeDatos
       .select({ desde: metaAdsAlcance.desde })
@@ -136,19 +139,25 @@ export async function sincronizarMetaAds(opciones: {
       hasta,
     );
 
-    const rangos = {
-      historico: { desde: inicioHistorico, hasta },
-      actual: { desde: periodo.desde, hasta: menor(periodo.hasta, hasta) },
-      anterior: { desde: periodo.anteriorDesde, hasta: menor(periodo.anteriorHasta, hasta) },
-    };
+    // Un rango por tipo ('historico' y '<preset>:actual|anterior'), con `hasta` recortado a hoy.
+    const rangosTipo = [
+      { tipo: "historico", desde: inicioHistorico, hasta },
+      ...presets.map((r) => ({ ...r, hasta: menor(r.hasta, hasta) })),
+    ];
+    // Los actuales por campaña: uno por preset.
+    const tiposCampana = rangosTipo.filter((r) => r.tipo.endsWith(":actual"));
 
     // Fuera de transacción: la red puede tardar y no debe retener una conexión del pooler.
     const snapshot = await fuente.obtenerDiario({
       cuentaId,
       desde,
       hasta,
-      rangosAlcance: [rangos.historico, rangos.actual, rangos.anterior],
-      rangosAlcanceCampanas: [rangos.actual],
+      // Sin repetir: dos presets pueden compartir rango y no se pide dos veces.
+      rangosAlcance: rangosUnicos(rangosTipo).map(({ desde, hasta }) => ({ desde, hasta })),
+      rangosAlcanceCampanas: rangosUnicos(tiposCampana).map(({ desde, hasta }) => ({
+        desde,
+        hasta,
+      })),
     });
     const alcanceDe = (r: { desde: string; hasta: string }) => {
       const e = snapshot.alcancePorRango.find((x) => x.desde === r.desde && x.hasta === r.hasta);
@@ -160,11 +169,7 @@ export async function sincronizarMetaAds(opciones: {
       }
       return e.alcance;
     };
-    const alcances = {
-      historico: alcanceDe(rangos.historico),
-      actual: alcanceDe(rangos.actual),
-      anterior: alcanceDe(rangos.anterior),
-    };
+    const alcances = rangosTipo.map((r) => ({ ...r, alcance: alcanceDe(r) }));
 
     return await baseDeDatos.transaction(async (tx) => {
       await bloquearMetaAdsCliente(tx, clientId);
@@ -249,12 +254,12 @@ export async function sincronizarMetaAds(opciones: {
 
       await tx.delete(metaAdsAlcance).where(eq(metaAdsAlcance.clientId, clientId));
       await tx.insert(metaAdsAlcance).values(
-        (["historico", "actual", "anterior"] as const).map((tipo) => ({
+        alcances.map((a) => ({
           clientId,
-          tipo,
-          desde: rangos[tipo].desde,
-          hasta: rangos[tipo].hasta,
-          reach: alcances[tipo],
+          tipo: a.tipo,
+          desde: a.desde,
+          hasta: a.hasta,
+          reach: a.alcance,
           timeZone: snapshot.zonaHoraria,
           currency: snapshot.moneda,
           // Mismo `ahora` con el que se calcularon los periodos.
@@ -279,21 +284,22 @@ export async function sincronizarMetaAds(opciones: {
         );
       }
       await tx.delete(metaAdsAlcanceCampana).where(eq(metaAdsAlcanceCampana.clientId, clientId));
-      const alcancesCampana = snapshot.alcancePorCampana.filter(
-        (a) => a.desde === rangos.actual.desde && a.hasta === rangos.actual.hasta,
-      );
-      if (alcancesCampana.length > 0) {
-        await tx.insert(metaAdsAlcanceCampana).values(
-          alcancesCampana.map((a) => ({
+      // Una fila por (campaña, tipo '<preset>:actual'), aunque dos presets compartan rango.
+      const alcancesCampana = tiposCampana.flatMap((r) =>
+        snapshot.alcancePorCampana
+          .filter((a) => a.desde === r.desde && a.hasta === r.hasta)
+          .map((a) => ({
             clientId,
             campaignId: a.campanaId,
-            tipo: "actual" as const,
+            tipo: r.tipo,
             desde: a.desde,
             hasta: a.hasta,
             reach: a.alcance,
             syncedAt: ahora,
           })),
-        );
+      );
+      if (alcancesCampana.length > 0) {
+        await tx.insert(metaAdsAlcanceCampana).values(alcancesCampana);
       }
 
       await tx
