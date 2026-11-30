@@ -188,3 +188,23 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Por qué:** (a) ahorra pensar privilegios por persona. (c) el rango libre se descartó porque los usuarios de GA4 y el alcance de Meta no son sumables. (d) ocultar en la UI no protege: el dato tendría que viajar al navegador.
 
 **Descartado:** rango libre de fechas para el filtro de periodo (c), porque los usuarios de GA4 y el alcance de Meta no son sumables.
+
+## 2026-11-30 · Indicadores de ecommerce de GA4 y periodo personalizado
+**Decisión:**
+- (a) El embudo se basa en recuentos de eventos estándar de GA4 (eventCount por eventName) y no en las métricas addToCarts/checkouts, para que los cuatro eventos tengan la misma semántica. Las compras son transacciones.
+- (b) Si un evento no se envía, el indicador vale 0. El cliente no lo ve (se ocultan los ceros) y la agencia sí, con un aviso. Beco no envía view_item ni add_to_wishlist (verificado con datos reales el 2026-11-30).
+- (c) En el Resumen hay un grupo Ecommerce separado de Tráfico. Tráfico deja de mostrar conversiones (los eventos clave de GA4 mezclan conversiones de anuncios). La tasa de conversión es compras / sesiones.
+- (d) Se admite un periodo personalizado, además de los presets. El servidor lo normaliza y nunca falla. Usuarios y alcance salen estimados y se marcan «aprox.». Las páginas top de GA4 solo existen para 28 días. Para el calendario se usó el input date nativo, sin añadir dependencias.
+- (e) Riesgo de despliegue de la 0011: borra el 'historico' de GA4 para forzar el relleno. Si una sync con código viejo corre entre la migración y el despliegue, el embudo queda en 0 en todo el histórico. Por eso se migra en el mismo despliegue y no hay syncs programadas.
+
+**Por qué:** (a) los cuatro eventos son comparables entre sí. (c) los eventos clave de GA4 mezclan conversiones de anuncios, así que Tráfico no puede mostrarlas. (d) usuarios y alcance no son sumables, por eso salen estimados.
+
+**Descartado:** las métricas addToCarts y checkouts de GA4, por no tener la misma semántica en los cuatro eventos (a).
+
+## 2026-11-30 · Calendario, cabecera persistente y tour de bienvenida
+**Decisión:**
+- (a) El selector de periodo pasa a usar react-day-picker 10, a petición del usuario, porque los inputs nativos no le funcionaban. El Popover es de base-ui. La URL y la normalización en el servidor no cambian.
+- (b) La cabecera vuelve al layout para que no se recargue al navegar. El periodo se calcula en el cliente con las mismas funciones puras y el mismo `momento` que el servidor. Limitación conocida: momento lee syncedAt sin validar el snapshot, lo que es un caso raro.
+- (c) View Transitions sin flag experimental, solo en el contenido, y respetando prefers-reduced-motion.
+- (d) Tour: se muestra automáticamente al rol cliente cuando tour_visto_en es NULL (también a los clientes que ya existen, porque para ellos es nuevo). Se marca como visto al terminar o al cerrar. Cualquiera puede relanzarlo con «Ver recorrido». Los pasos cuyo elemento no está en el DOM se omiten.
+- (e) Los textos de ayuda y del tour van en la UI, porque son textos y no cálculos.
