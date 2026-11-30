@@ -37,3 +37,4 @@ Formato: `AAAA-MM-DD · T-xx · agente · qué se hizo`
 - 2026-11-29 · T-30 · rules-dev · Contratos, 12 reglas y revisión con 2 blockers corregidos en feat/reglas; gate verde, 764 tests.
 - 2026-11-30 · T-30 · orquestador · Rama feat/reglas, PR #19 a dev: 81fa24e métricas, catálogo de 12 reglas, evaluación y KPI sinDato; 9c3238f docs. Gate verde (764 tests).
 - 2026-11-30 · T-63 · usuario · Meta configurada: token del usuario del sistema y cuenta publicitaria de Beco asignada; Conexiones → Meta Ads funcionando.
+- 2026-11-30 · T-65/T-66/T-67 · orquestador · Rama feat/tabla-campanas (apilada sobre feat/reglas): tabla de campañas estilo Administrador de anuncios; spike T-65a contra la API real; revisión de código con 1 🔴 (relleno histórico) y 5 🟡 corregidos; gate verde, 850 tests. Sin commit todavía.

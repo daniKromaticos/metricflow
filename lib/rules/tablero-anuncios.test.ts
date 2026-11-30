@@ -21,6 +21,11 @@ function fila(p: Partial<MetaAdsFilaDiaria> = {}): MetaAdsFilaDiaria {
     compras: 5,
     valorCompras: 400,
     leads: 0,
+    clics: 260,
+    visitasPaginaDestino: 0,
+    visitasPerfilInstagram: 0,
+    resultados: 0,
+    tipoResultado: "",
     ...p,
   };
 }
@@ -34,6 +39,8 @@ function snap(filas: MetaAdsFilaDiaria[], extra: Partial<MetaAdsSnapshot> = {}):
     hasta: "2026-05-14",
     filas,
     alcancePorRango: [],
+    campanas: [],
+    alcancePorCampana: [],
     obtenidoEn: "2026-05-15T11:00:00.000Z",
     ...extra,
   };
@@ -193,8 +200,8 @@ describe("construirAnuncios: campañas", () => {
     });
   });
 
-  it("top 20 por gasto con desempate por nombre", () => {
-    const filas = Array.from({ length: 25 }, (_, i) =>
+  it("hasta 100 campañas por gasto con desempate por nombre", () => {
+    const filas = Array.from({ length: 105 }, (_, i) =>
       fila({
         campanaId: String(i + 1),
         campana: `C${String(i).padStart(2, "0")}`,
@@ -202,9 +209,9 @@ describe("construirAnuncios: campañas", () => {
       }),
     );
     const { campanas } = construirAnuncios(snap(filas), PERIODO, MESES);
-    expect(campanas).toHaveLength(20);
+    expect(campanas).toHaveLength(100);
     expect(campanas.slice(0, 5).map((c) => c.campana)).toEqual(["C00", "C01", "C02", "C03", "C04"]);
-    expect(campanas[5]!.gasto).toBe(24);
+    expect(campanas[5]!.gasto).toBe(104);
   });
 
   it("es determinista y valida contra el contrato", () => {

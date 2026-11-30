@@ -42,8 +42,65 @@ export const MetaAdsFilaDiaria = z.object({
   valorCompras: importe,
   /** Clientes potenciales atribuidos (acción "lead"). */
   leads: importe,
+  /** Todos los clics (clicks), no solo los del enlace. Sumable. Base del «CTR (todos)». */
+  clics: entero,
+  /** Visitas a la página de destino (acción landing_page_view). Sumable. */
+  visitasPaginaDestino: entero,
+  /** Visitas al perfil de Instagram (campo instagram_profile_visits; ausente = 0). Sumable. */
+  visitasPerfilInstagram: entero,
+  /**
+   * Resultados según la configuración de la campaña (campo `results` de Insights, valor de
+   * results[0].values[0]). Sumable por día. 0 si Meta no informa resultado.
+   */
+  resultados: importe,
+  /**
+   * Indicador del resultado tal como lo da Meta (results[0].indicator), p. ej.
+   * "actions:omni_landing_page_view" o "profile_visit_view". "" si no hay. Datos de una
+   * fuente externa: la etiqueta legible la decide lib/rules con una lista cerrada.
+   */
+  tipoResultado: z.string().max(200),
 });
 export type MetaAdsFilaDiaria = z.infer<typeof MetaAdsFilaDiaria>;
+
+/**
+ * Estado de entrega de la campaña, normalizado desde effective_status:
+ * ACTIVE → activa · PAUSED/CAMPAIGN_PAUSED → en_pausa · ARCHIVED/DELETED → archivada ·
+ * WITH_ISSUES/DISAPPROVED → con_problemas · el resto (IN_PROCESS, PENDING_REVIEW…) → otro.
+ */
+export const MetaEstadoCampana = z.enum(["activa", "en_pausa", "archivada", "con_problemas", "otro"]);
+export type MetaEstadoCampana = z.infer<typeof MetaEstadoCampana>;
+
+/**
+ * Presupuesto de la campaña en UNIDADES DE LA MONEDA de la cuenta (la fuente convierte desde
+ * la unidad menor que da Meta). "conjuntos": la campaña no tiene presupuesto propio y lo
+ * reparten sus conjuntos de anuncios (Meta: «Con el presupuesto del conjunto de anuncios»).
+ */
+export const MetaPresupuesto = z.discriminatedUnion("tipo", [
+  z.object({ tipo: z.literal("diario"), importe }),
+  z.object({ tipo: z.literal("total"), importe }),
+  z.object({ tipo: z.literal("conjuntos") }),
+]);
+export type MetaPresupuesto = z.infer<typeof MetaPresupuesto>;
+
+/** Campaña de la cuenta en el momento de sincronizar (endpoint /campaigns). */
+export const MetaCampana = z.object({
+  campanaId: z.string().regex(/^\d{1,30}$/),
+  nombre: z.string().max(500),
+  estado: MetaEstadoCampana,
+  presupuesto: MetaPresupuesto,
+});
+export type MetaCampana = z.infer<typeof MetaCampana>;
+
+/** Alcance exacto de UNA campaña en un rango (personas únicas, calculado por Meta). */
+export const MetaAlcanceCampana = z
+  .object({
+    campanaId: z.string().regex(/^\d{1,30}$/),
+    desde: z.iso.date(),
+    hasta: z.iso.date(),
+    alcance: entero,
+  })
+  .refine((r) => r.desde <= r.hasta, { path: ["hasta"], message: "hasta debe ser ≥ desde" });
+export type MetaAlcanceCampana = z.infer<typeof MetaAlcanceCampana>;
 
 /** Alcance exacto de un rango (personas únicas), calculado por Meta. */
 export const MetaAlcanceRango = z
@@ -63,6 +120,10 @@ export const MetaAdsSnapshot = z
     filas: z.array(MetaAdsFilaDiaria),
     /** Alcance exacto del rango completo y de los rangos pedidos (actual, anterior…). */
     alcancePorRango: z.array(MetaAlcanceRango),
+    /** Campañas de la cuenta (no eliminadas) con su estado y presupuesto al sincronizar. */
+    campanas: z.array(MetaCampana),
+    /** Alcance exacto por campaña de los rangos pedidos en rangosAlcanceCampanas. */
+    alcancePorCampana: z.array(MetaAlcanceCampana),
     /** Momento de la consulta (ISO 8601, UTC). */
     obtenidoEn: z.iso.datetime(),
   })
@@ -100,9 +161,19 @@ export const MetaAdsConsulta = z
           .refine((r) => r.desde <= r.hasta, { path: ["hasta"] }),
       )
       .max(10),
+    /** Rangos de los que se quiere el alcance exacto POR CAMPAÑA (hoy: el periodo actual). */
+    rangosAlcanceCampanas: z
+      .array(
+        z
+          .object({ desde: z.iso.date(), hasta: z.iso.date() })
+          .refine((r) => r.desde <= r.hasta, { path: ["hasta"] }),
+      )
+      .max(3)
+      .default([]),
   })
   .refine((c) => c.desde <= c.hasta, { path: ["hasta"], message: "hasta debe ser ≥ desde" });
-export type MetaAdsConsulta = z.infer<typeof MetaAdsConsulta>;
+/** Entrada (rangosAlcanceCampanas es opcional para quien llama; la fuente aplica el default). */
+export type MetaAdsConsulta = z.input<typeof MetaAdsConsulta>;
 
 /** Interfaz que implementa lib/sources/meta-ads.ts (y que los tests sustituyen). */
 export interface FuenteMetaAds {

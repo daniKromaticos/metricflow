@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import {
+  anunciosEjemplo,
+  tableroConAnuncios,
+} from "@/components/tablero/__fixtures__/anuncios-ejemplo";
 import { SECCIONES_TABLERO, type SeccionTablero, TableroCliente } from "@/lib/contracts";
 import type { Usuario } from "@/lib/dal";
 import { calcularPeriodo } from "@/lib/rules/periodos";
@@ -97,6 +101,31 @@ describe("recortarTablero", () => {
     expect(recortado.actualizacion.geo).toBeNull();
     expect(TableroCliente.safeParse(recortado).success).toBe(true);
   }, 20_000);
+
+  it("un cliente con Anuncios recibe las campañas sin presupuesto; la agencia sí lo ve", () => {
+    const conPresupuesto = anunciosEjemplo.campanas.filter((c) => c.presupuesto !== null);
+    expect(conPresupuesto.length).toBeGreaterThan(0);
+
+    const recortado = recortarTablero(tableroConAnuncios, cliente(["anuncios"]));
+    expect(recortado.anuncios).not.toBeNull();
+    expect(recortado.anuncios!.presupuestoVisible).toBe(false);
+    expect(recortado.anuncios!.campanas).toHaveLength(anunciosEjemplo.campanas.length);
+    expect(recortado.anuncios!.campanas.every((c) => c.presupuesto === null)).toBe(true);
+    // El resto de cifras llega intacto.
+    expect(recortado.anuncios!.campanas.map((c) => c.gasto)).toEqual(
+      anunciosEjemplo.campanas.map((c) => c.gasto),
+    );
+    expect(TableroCliente.safeParse(recortado).success).toBe(true);
+
+    const admin: Usuario = {
+      id: "u1",
+      email: "ana@agencia.com",
+      rol: "admin",
+      clienteId: null,
+      secciones: [...SECCIONES_TABLERO],
+    };
+    expect(recortarTablero(tableroConAnuncios, admin).anuncios).toBe(tableroConAnuncios.anuncios);
+  });
 
   it("con Resumen conserva las fechas de las fuentes que usa el Resumen", async () => {
     const recortado = recortarTablero(await demo(), cliente(["resumen"]));

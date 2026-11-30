@@ -1,7 +1,13 @@
 import "server-only";
 
 import { and, asc, eq, gte, lte } from "drizzle-orm";
-import { dataSources, metaAdsAlcance, metaAdsDaily } from "@/db/schema";
+import {
+  dataSources,
+  metaAdsAlcance,
+  metaAdsAlcanceCampana,
+  metaAdsCampaigns,
+  metaAdsDaily,
+} from "@/db/schema";
 import { MetaAdsSnapshot } from "@/lib/contracts";
 import { type BaseDeDatos, datosParaLog } from "./meta-ads-sync";
 
@@ -60,6 +66,19 @@ async function leerEnTransaccion(
     )
     .orderBy(asc(metaAdsDaily.date), asc(metaAdsDaily.campaignId));
 
+  // Si el cliente aún no se re-sincronizó tras la migración, estas tablas están vacías: se
+  // devuelven arrays vacíos sin fallar.
+  const campanas = await baseDeDatos
+    .select()
+    .from(metaAdsCampaigns)
+    .where(eq(metaAdsCampaigns.clientId, clientId))
+    .orderBy(asc(metaAdsCampaigns.campaignId));
+  const alcancesCampana = await baseDeDatos
+    .select()
+    .from(metaAdsAlcanceCampana)
+    .where(eq(metaAdsAlcanceCampana.clientId, clientId))
+    .orderBy(asc(metaAdsAlcanceCampana.campaignId), asc(metaAdsAlcanceCampana.tipo));
+
   const resultado = MetaAdsSnapshot.safeParse({
     cuentaId: origen.config.adAccountId,
     moneda: historico.currency,
@@ -78,8 +97,28 @@ async function leerEnTransaccion(
       compras: f.purchases,
       valorCompras: f.purchaseValue,
       leads: f.leads,
+      clics: f.clicks,
+      visitasPaginaDestino: f.landingPageViews,
+      visitasPerfilInstagram: f.igProfileVisits,
+      resultados: f.results,
+      tipoResultado: f.resultIndicator,
     })),
     alcancePorRango: alcances.map((a) => ({ desde: a.desde, hasta: a.hasta, alcance: a.reach })),
+    campanas: campanas.map((c) => ({
+      campanaId: c.campaignId,
+      nombre: c.name,
+      estado: c.status,
+      presupuesto:
+        c.budgetType === "conjuntos"
+          ? { tipo: "conjuntos" }
+          : { tipo: c.budgetType, importe: c.budgetAmount ?? 0 },
+    })),
+    alcancePorCampana: alcancesCampana.map((a) => ({
+      campanaId: a.campaignId,
+      desde: a.desde,
+      hasta: a.hasta,
+      alcance: a.reach,
+    })),
     obtenidoEn: historico.syncedAt.toISOString(),
   });
 

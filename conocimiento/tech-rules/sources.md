@@ -23,3 +23,7 @@ Una línea por lección no obvia. Formato: `- AAAA-MM-DD · lección (contexto b
 - 2026-11-27 · Meta: "hoy" en la zona horaria de la cuenta (timezone_name), nunca pedir un `until` posterior al día local de la cuenta
 - 2026-11-27 · Totales no sumables (usuarios GA4, alcance Meta) fuera de un rango guardado: estimar desde el rango guardado con más solape escalado por la métrica sumable (estimarNoSumable en lib/rules/kpi.ts), no repartir el total histórico
 - 2026-11-27 · Scripts de prueba que solo necesitan un token leen process.env directamente: env() valida todo el servidor y da errores confusos
+- 2026-11-30 · En Insights, `results` y `clicks` e `instagram_profile_visits` son sumables por día, pero el alcance NUNCA: pídelo agregado sin time_increment (T-65a)
+- 2026-11-30 · `optimization_goal` a nivel campaña da NONE si los conjuntos tienen metas distintas: el tipo de resultado sale de `results[0].indicator` (T-65a)
+- 2026-11-30 · Si añades columnas a una tabla con sync incremental, fuerza un relleno completo en la migración; si no, los días viejos quedan con el default para siempre (T-65)
+- 2026-11-30 · La Graph API auto-actualiza v26.0 a v27.0 con la cabecera x-ad-api-version-warning y los paging.next ya traen /v27.0/ (T-65a)

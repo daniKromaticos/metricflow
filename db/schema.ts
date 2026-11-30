@@ -256,6 +256,14 @@ export const metaAdsDaily = pgTable(
     purchases: doublePrecision("purchases").notNull(),
     purchaseValue: numeric("purchase_value", { precision: 14, scale: 2, mode: "number" }).notNull(),
     leads: doublePrecision("leads").notNull(),
+    // Columnas de la tabla de campañas (0009). Default 0/'' para filas previas a la migración:
+    // la próxima sync completa las rellena.
+    clicks: integer("clicks").notNull().default(0),
+    landingPageViews: integer("landing_page_views").notNull().default(0),
+    igProfileVisits: integer("ig_profile_visits").notNull().default(0),
+    results: doublePrecision("results").notNull().default(0),
+    // Indicador crudo de Meta (results[0].indicator); '' si no hay.
+    resultIndicator: text("result_indicator").notNull().default(""),
     // Moneda de la cuenta publicitaria al sincronizar (ISO 4217).
     currency: text("currency").notNull(),
     syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
@@ -266,6 +274,11 @@ export const metaAdsDaily = pgTable(
       "meta_ads_daily_no_negativos",
       sql`${t.spend} >= 0 AND ${t.impressions} >= 0 AND ${t.reach} >= 0 AND ${t.linkClicks} >= 0 AND ${t.purchases} >= 0 AND ${t.purchaseValue} >= 0 AND ${t.leads} >= 0`,
     ),
+    check(
+      "meta_ads_daily_no_negativos_tabla",
+      sql`${t.clicks} >= 0 AND ${t.landingPageViews} >= 0 AND ${t.igProfileVisits} >= 0 AND ${t.results} >= 0`,
+    ),
+    check("meta_ads_daily_indicador", sql`length(${t.resultIndicator}) <= 200`),
     check("meta_ads_daily_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
   ],
 ).enableRLS();
@@ -295,6 +308,60 @@ export const metaAdsAlcance = pgTable(
     check("meta_ads_alcance_rango", sql`${t.desde} <= ${t.hasta}`),
     check("meta_ads_alcance_no_negativo", sql`${t.reach} >= 0`),
     check("meta_ads_alcance_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  ],
+).enableRLS();
+
+/**
+ * Campañas de la cuenta al sincronizar (estado y presupuesto). Se reemplaza entera en cada
+ * sync. budget_amount en unidades de la moneda (no céntimos); NULL si budget_type = 'conjuntos'.
+ */
+export const metaAdsCampaigns = pgTable(
+  "meta_ads_campaigns",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    campaignId: text("campaign_id").notNull(),
+    name: text("name").notNull(),
+    status: text("status").notNull(),
+    budgetType: text("budget_type").notNull(),
+    budgetAmount: numeric("budget_amount", { precision: 14, scale: 2, mode: "number" }),
+    currency: text("currency").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.campaignId] }),
+    check(
+      "meta_ads_campaigns_estado",
+      sql`${t.status} IN ('activa', 'en_pausa', 'archivada', 'con_problemas', 'otro')`,
+    ),
+    check(
+      "meta_ads_campaigns_presupuesto",
+      sql`(${t.budgetType} IN ('diario', 'total') AND ${t.budgetAmount} >= 0) OR (${t.budgetType} = 'conjuntos' AND ${t.budgetAmount} IS NULL)`,
+    ),
+    check("meta_ads_campaigns_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  ],
+).enableRLS();
+
+/** Alcance exacto por campaña y rango (hoy solo tipo 'actual'). Se reemplaza en cada sync. */
+export const metaAdsAlcanceCampana = pgTable(
+  "meta_ads_alcance_campana",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    campaignId: text("campaign_id").notNull(),
+    tipo: text("tipo").notNull(),
+    desde: date("desde").notNull(),
+    hasta: date("hasta").notNull(),
+    reach: integer("reach").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.campaignId, t.tipo] }),
+    check("meta_ads_alcance_campana_tipo", sql`${t.tipo} IN ('actual', 'anterior')`),
+    check("meta_ads_alcance_campana_rango", sql`${t.desde} <= ${t.hasta}`),
+    check("meta_ads_alcance_campana_no_negativo", sql`${t.reach} >= 0`),
   ],
 ).enableRLS();
 
