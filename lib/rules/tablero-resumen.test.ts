@@ -188,7 +188,6 @@ describe("Resumen: grupos", () => {
         "iniciosCheckout",
         "compras",
         "ingresos",
-        "tasaConversion",
       ],
       ["clicsOrganicos", "impresiones", "ctr", "posicionMedia"],
     ];
@@ -269,11 +268,9 @@ describe("Resumen: grupos", () => {
     expect(kpi(t, "ecommerce", "iniciosCheckout").valor).toBe(10);
     expect(kpi(t, "ecommerce", "compras")).toMatchObject({ valor: 5, anterior: 2 });
     expect(kpi(t, "ecommerce", "ingresos").valor).toBe(250);
-    expect(kpi(t, "ecommerce", "tasaConversion")).toMatchObject({
-      valor: 0.05,
-      anterior: 0.02,
-      formato: "porcentaje",
-    });
+    expect(
+      t.resumen!.grupos.find((g) => g.clave === "ecommerce")!.kpis.map((k) => k.clave),
+    ).not.toContain("tasaConversion");
     const fav = kpi(t, "ecommerce", "agregadosFavoritos");
     expect(fav.valor).toBe(0);
     expect(fav.sinDato).toBeFalsy();
@@ -281,7 +278,6 @@ describe("Resumen: grupos", () => {
 
   it("tasa de conversión: sin sesiones es sinDato, no 0", () => {
     const t = construirTablero(entrada({ ga4: ga4Snap([ga4Fila({ sesiones: 0 })]) }));
-    expect(kpi(t, "ecommerce", "tasaConversion")).toMatchObject({ sinDato: true, variacion: null });
     expect(t.trafico!.kpis.tasaConversion).toMatchObject({ sinDato: true });
   });
 

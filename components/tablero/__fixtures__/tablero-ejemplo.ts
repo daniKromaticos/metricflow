@@ -176,7 +176,6 @@ export const tableroEjemplo: TableroCliente = {
           kpiR("iniciosCheckout", "Inicios de checkout", 980, 870, "entero"),
           kpiR("compras", "Compras", 412, 361, "entero"),
           kpiR("ingresos", "Ingresos", 9480000, 8120000, "moneda"),
-          kpiR("tasaConversion", "Tasa de conversión", 0.0208, 0.0196, "porcentaje"),
         ],
       },
       {
