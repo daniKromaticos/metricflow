@@ -35,3 +35,5 @@ Formato: `AAAA-MM-DD · T-xx · agente · qué se hizo`
 2026-11-28 · — · orquestador · Rama feat/toasts-minimalistas, commit 897e1cb: toasts sonner unstyled con tokens de marca (color solo en icono, sin richColors), PR #16 a dev.
 2026-11-28 · T-12c · orquestador · Rama fix/invitacion-y-zona-horaria, PR #18: ede0b5e desbloquea la cuenta de Auth al volver a invitar; 592f9c9 periodo en zona de la agencia (America/Caracas).
 - 2026-11-29 · T-30 · rules-dev · Contratos, 12 reglas y revisión con 2 blockers corregidos en feat/reglas; gate verde, 764 tests.
+- 2026-11-30 · T-30 · orquestador · Rama feat/reglas, PR #19 a dev: 81fa24e métricas, catálogo de 12 reglas, evaluación y KPI sinDato; 9c3238f docs. Gate verde (764 tests).
+- 2026-11-30 · T-63 · usuario · Meta configurada: token del usuario del sistema y cuenta publicitaria de Beco asignada; Conexiones → Meta Ads funcionando.
