@@ -111,10 +111,20 @@ export function totalesGa4(ga4: Ga4Snapshot, desde: string, hasta: string) {
 }
 
 /**
+ * Las páginas son de UN rango (`rangoPaginas`, el de 28 días que pide la sincronización). Si
+ * ese rango no es el periodo elegido no se muestran páginas de otro rango: lista vacía. Sin
+ * `rangoPaginas` (fuente demo) son las del rango completo del snapshot y se usan tal cual.
+ */
+function paginasDelPeriodo(ga4: Ga4Snapshot, periodo: PeriodoComparado): Ga4Snapshot["paginas"] {
+  const r = ga4.rangoPaginas;
+  if (!r) return ga4.paginas;
+  return r.desde === periodo.desde && r.hasta === periodo.hasta ? ga4.paginas : [];
+}
+
+/**
  * Sección "Tráfico web". Orgánico = canal "Organic Search". Conversiones = eventosClave.
  * Las páginas son las de `ga4.paginas`: un informe aparte que no se puede partir por periodo.
- * Corresponden a `ga4.rangoPaginas` (p. ej. el periodo actual, en datos reales) o, si no
- * viene, al rango completo del snapshot (fuente demo). Aquí se usan tal cual.
+ * Solo se muestran si `ga4.rangoPaginas` coincide con el periodo actual (`paginasDelPeriodo`).
  * Tiempo medio por página = tiempo de interacción / vistas.
  * El KPI "anterior" es null si no hay filas en el periodo anterior o si este empieza antes de
  * `ga4.desde` (cobertura parcial: no se compara contra un periodo incompleto).
@@ -147,7 +157,7 @@ export function construirTrafico(
       ),
     );
 
-  const paginas = ga4.paginas
+  const paginas = paginasDelPeriodo(ga4, periodo)
     .map((pg) => ({
       ruta: pg.ruta,
       titulo: pg.titulo,

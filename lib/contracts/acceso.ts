@@ -7,8 +7,9 @@ import { z } from "zod";
  *
  * - admin: equipo de la agencia que además gestiona usuarios.
  * - equipo: equipo de la agencia; ve y opera todos los clientes (conexiones, sincronizar).
- * - cliente: persona de UN cliente; solo ve su workspace y las secciones que tenga
- *   permitidas. Nunca ve Conexiones ni la administración.
+ * - cliente: persona de UN cliente; solo ve el Resumen de su workspace (SECCIONES_CLIENTE).
+ *   Ya no hay permisos por sección (DECISIONES 2026-11-30): la columna usuarios.secciones se
+ *   conserva pero se ignora. Nunca ve Conexiones ni la administración.
  */
 export const Rol = z.enum(["admin", "equipo", "cliente"]);
 export type Rol = z.infer<typeof Rol>;
@@ -27,6 +28,9 @@ export type SeccionTablero = z.infer<typeof SeccionTablero>;
 
 /** Todas las secciones, en el orden de la navegación. */
 export const SECCIONES_TABLERO: readonly SeccionTablero[] = SeccionTablero.options;
+
+/** Lo que ve SIEMPRE un usuario cliente, sea cual sea lo guardado en usuarios.secciones. */
+export const SECCIONES_CLIENTE: readonly SeccionTablero[] = ["resumen"];
 
 /** Secciones permitidas a un cliente: al menos una y sin repetir. */
 export const SeccionesPermitidas = z
@@ -71,7 +75,6 @@ export const DatosUsuario = z.discriminatedUnion("rol", [
     email: emailNormalizado,
     rol: z.literal("cliente"),
     clienteId: z.uuid("Elige un cliente"),
-    secciones: SeccionesPermitidas,
   }),
 ]);
 export type DatosUsuario = z.infer<typeof DatosUsuario>;

@@ -89,7 +89,7 @@ describe("leerSnapshotGa4", () => {
     const sinHistorico = await nuevoCliente();
     await baseDeDatos
       .insert(schema.ga4Totales)
-      .values(total(sinHistorico, "actual", "2026-10-29", "2026-11-25", 1, 1));
+      .values(total(sinHistorico, "28d:actual", "2026-10-29", "2026-11-25", 1, 1));
 
     for (const clientId of [sinFuente, deshabilitada, sinHistorico]) {
       expect(await leerSnapshotGa4({ clientId, baseDeDatos })).toBeNull();
@@ -102,8 +102,8 @@ describe("leerSnapshotGa4", () => {
       .insert(schema.ga4Totales)
       .values([
         total(clientId, "historico", "2026-11-01", "2026-11-26", 1000, 400),
-        total(clientId, "actual", "2026-10-29", "2026-11-25", 100, 40),
-        total(clientId, "anterior", "2026-10-01", "2026-10-28", 90, 30),
+        total(clientId, "28d:actual", "2026-10-29", "2026-11-25", 100, 40),
+        total(clientId, "28d:anterior", "2026-10-01", "2026-10-28", 90, 30),
       ]);
     // La fila del 31 de octubre queda fuera del rango del histórico y no debe aparecer.
     await baseDeDatos
@@ -166,7 +166,7 @@ describe("leerSnapshotGa4", () => {
       .insert(schema.ga4Totales)
       .values([
         { ...total(clientId, "historico", "2026-11-01", "2026-11-26", 0, 0), currency: "MXN" },
-        total(clientId, "actual", "2026-10-29", "2026-11-25", 0, 0),
+        total(clientId, "28d:actual", "2026-10-29", "2026-11-25", 0, 0),
       ]);
     const r = await leerSnapshotGa4({ clientId, baseDeDatos });
     expect(r!.snapshot.moneda).toBe("MXN");
@@ -182,14 +182,35 @@ describe("leerSnapshotGa4", () => {
       .insert(schema.ga4Totales)
       .values([
         total(clientId, "historico", "2025-12-01", "2026-11-26", 9, 3),
-        total(clientId, "actual", p.desde, p.hasta, 5, 2),
-        total(clientId, "anterior", p.anteriorDesde, p.anteriorHasta, 4, 1),
+        total(clientId, "28d:actual", p.desde, p.hasta, 5, 2),
+        total(clientId, "28d:anterior", p.anteriorDesde, p.anteriorHasta, 4, 1),
       ]);
     const { snapshot } = (await leerSnapshotGa4({ clientId, baseDeDatos }))!;
     const q = calcularPeriodo(new Date(snapshot.obtenidoEn));
     const rangos = snapshot.usuariosPorRango!;
     expect(rangos[0]).toMatchObject({ desde: q.desde, hasta: q.hasta });
     expect(rangos[1]).toMatchObject({ desde: q.anteriorDesde, hasta: q.anteriorHasta });
+  });
+
+  it("usuariosPorRango: todos los presets sin rangos repetidos y rangoPaginas del 28d:actual", async () => {
+    const clientId = await nuevoCliente();
+    await baseDeDatos.insert(schema.ga4Totales).values([
+      total(clientId, "historico", "2025-12-01", "2026-11-26", 1000, 400),
+      total(clientId, "7d:actual", "2026-11-19", "2026-11-25", 10, 4),
+      total(clientId, "7d:anterior", "2026-11-12", "2026-11-18", 9, 3),
+      total(clientId, "28d:actual", "2026-10-29", "2026-11-25", 100, 40),
+      total(clientId, "28d:anterior", "2026-10-01", "2026-10-28", 90, 30),
+      // Comparte rango con 28d:actual: no debe repetirse.
+      total(clientId, "90d:actual", "2026-10-29", "2026-11-25", 100, 40),
+      total(clientId, "90d:anterior", "2026-07-01", "2026-10-28", 300, 100),
+    ]);
+    const { snapshot } = (await leerSnapshotGa4({ clientId, baseDeDatos }))!;
+    const rangos = snapshot.usuariosPorRango!.map((r) => `${r.desde}|${r.hasta}`);
+    expect(rangos).toHaveLength(6);
+    expect(new Set(rangos).size).toBe(6);
+    expect(rangos).toContain("2026-11-19|2026-11-25");
+    expect(rangos).toContain("2025-12-01|2026-11-26");
+    expect(snapshot.rangoPaginas).toEqual({ desde: "2026-10-29", hasta: "2026-11-25" });
   });
 
   it("solo devuelve filas dentro de [historico.desde, historico.hasta]", async () => {

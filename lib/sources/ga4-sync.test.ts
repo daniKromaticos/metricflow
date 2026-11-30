@@ -67,9 +67,12 @@ function fuenteFalsa(filas: Ga4FilaDiaria[] | Error, paginas: Ga4Pagina[] = []) 
       consultasTotales.push(c);
       return {
         zonaHoraria: "Europe/Madrid",
-        historico: { ...c.historico, usuariosActivos: 1000, usuariosOrganicos: 400 },
-        actual: { ...c.actual, usuariosActivos: 100, usuariosOrganicos: 40 },
-        anterior: { ...c.anterior, usuariosActivos: 90, usuariosOrganicos: 30 },
+        // El histórico (el primero) vale 1000/400; el resto, 100+i / 40+i (distintos entre sí).
+        usuarios: c.rangos.map((r, i) =>
+          i === 0
+            ? { ...r, usuariosActivos: 1000, usuariosOrganicos: 400 }
+            : { ...r, usuariosActivos: 100 + i, usuariosOrganicos: 40 + i },
+        ),
         paginas,
       };
     },
@@ -244,7 +247,7 @@ describe("sincronizarGa4: concurrencia, lotes y logs", () => {
     // La segunda puede abortar porque la primera ya escribió el histórico (cambió bajo el lock).
     expect(resultados.some((r) => r.status === "fulfilled")).toBe(true);
     expect(await filasDe(clientId)).toHaveLength(2);
-    expect(await totalesDe(clientId)).toHaveLength(3);
+    expect(await totalesDe(clientId)).toHaveLength(11);
   });
 
   it("inserta en varios lotes cuando hay más de 1000 filas", async () => {
@@ -445,7 +448,35 @@ const pagina = (ruta: string, vistas: number, titulo = "T"): Ga4Pagina => ({
   tiempoInteraccionSeg: 10,
 });
 
+const TIPOS_ESPERADOS = [
+  "historico",
+  ...["7d", "28d", "90d", "este_mes", "mes_pasado"].flatMap((p) => [
+    `${p}:actual`,
+    `${p}:anterior`,
+  ]),
+].sort();
+
 describe("sincronizarGa4: totales, páginas e histórico", () => {
+  it("pide cada rango una sola vez aunque lo compartan dos presets y guarda una fila por tipo", async () => {
+    const clientId = await nuevoCliente();
+    // Ayer = 28 nov: "este_mes" (1-28 nov) y "28d" tienen el mismo periodo actual.
+    const ahora = new Date("2026-11-29T10:00:00Z");
+    const { fuente, consultasTotales } = fuenteFalsa([]);
+    await sincronizarGa4({ clientId, fuente, baseDeDatos, ahora });
+
+    const pedidos = consultasTotales[0]!.rangos.map((r) => `${r.desde}|${r.hasta}`);
+    expect(new Set(pedidos).size).toBe(pedidos.length);
+    const totales = await totalesDe(clientId);
+    expect(totales).toHaveLength(11);
+    expect(totales.map((t) => t.tipo).sort()).toEqual(TIPOS_ESPERADOS);
+    // Hay tipos que comparten rango: más filas que rangos pedidos.
+    expect(pedidos.length).toBeLessThan(11);
+    const m = totales.find((t) => t.tipo === "28d:actual")!;
+    const e = totales.find((t) => t.tipo === "este_mes:actual")!;
+    expect([m.desde, m.hasta]).toEqual([e.desde, e.hasta]);
+    expect(m.activeUsers).toBe(e.activeUsers);
+  });
+
   it("guarda 3 filas de totales con zona horaria y las páginas del periodo actual", async () => {
     const clientId = await nuevoCliente();
     const { fuente, consultasTotales } = fuenteFalsa(
@@ -454,15 +485,12 @@ describe("sincronizarGa4: totales, páginas e histórico", () => {
     );
     await sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: AHORA });
 
-    // Periodo actual: 28 días que terminan ayer (25 nov).
-    expect(consultasTotales[0]).toEqual({
-      propiedadId: "111111111",
-      historico: { desde: "2025-12-01", hasta: "2026-11-26" },
-      actual: { desde: "2026-10-29", hasta: "2026-11-25" },
-      anterior: { desde: "2026-10-01", hasta: "2026-10-28" },
-    });
+    // Periodo actual de 28d: 28 días que terminan ayer (25 nov). Páginas: solo el 28d:actual.
+    expect(consultasTotales[0]!.propiedadId).toBe("111111111");
+    expect(consultasTotales[0]!.rangoPaginas).toEqual({ desde: "2026-10-29", hasta: "2026-11-25" });
+    expect(consultasTotales[0]!.rangos[0]).toEqual({ desde: "2025-12-01", hasta: "2026-11-26" });
     const totales = await totalesDe(clientId);
-    expect(totales.map((t) => t.tipo).sort()).toEqual(["actual", "anterior", "historico"]);
+    expect(totales.map((t) => t.tipo).sort()).toEqual(TIPOS_ESPERADOS);
     const hist = totales.find((t) => t.tipo === "historico")!;
     expect(hist).toMatchObject({
       desde: "2025-12-01",
@@ -499,9 +527,9 @@ describe("sincronizarGa4: totales, páginas e histórico", () => {
     await sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: DESPUES });
 
     expect(consultas[0]!.desde).toBe("2026-11-23");
-    expect(consultasTotales[0]!.historico).toEqual({ desde: "2025-12-01", hasta: "2026-11-27" });
+    expect(consultasTotales[0]!.rangos[0]).toEqual({ desde: "2025-12-01", hasta: "2026-11-27" });
     expect((await paginasDe(clientId)).map((p) => p.path)).toEqual(["/nuevo"]);
-    expect(await totalesDe(clientId)).toHaveLength(3);
+    expect(await totalesDe(clientId)).toHaveLength(11);
   });
 
   it("si el histórico guardado empieza más tarde de lo necesario vuelve a rellenar", async () => {
@@ -538,7 +566,7 @@ describe("sincronizarGa4: totales, páginas e histórico", () => {
     const { fuente, consultas, consultasTotales } = fuenteFalsa([]);
     await sincronizarGa4({ clientId, fuente, baseDeDatos, ahora: DESPUES });
     expect(consultas[0]!.desde).toBe("2026-11-23");
-    expect(consultasTotales[0]!.historico.desde).toBe("2025-12-01");
+    expect(consultasTotales[0]!.rangos[0]!.desde).toBe("2025-12-01");
     expect((await totalesDe(clientId)).find((t) => t.tipo === "historico")!.desde).toBe(
       "2025-12-01",
     );

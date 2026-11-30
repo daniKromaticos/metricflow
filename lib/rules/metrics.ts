@@ -1,12 +1,14 @@
 import {
   Metrics,
   type FuenteMetrica,
+  type GeoSnapshot,
   type Kpi,
   type MetricaId,
   type TableroCliente,
   type ValorMetrica,
 } from "@/lib/contracts";
 import { variacion } from "./kpi";
+import { indicadoresGeo } from "./tablero-geo";
 
 /**
  * Métricas derivadas del tablero (función pura, sin I/O).
@@ -70,11 +72,19 @@ function derivada(
   );
 }
 
-export function calcularMetricas(tablero: TableroCliente): Metrics {
+/**
+ * `opciones.geo` (opcional): snapshot GEO del que sale `geo.visibilidad` (menciones / observaciones
+ * del cliente en el periodo del tablero). La visibilidad ya no viaja en el Resumen ni en SeccionGeo;
+ * sin snapshot no se inventa la métrica.
+ */
+export function calcularMetricas(
+  tablero: TableroCliente,
+  opciones?: { geo?: GeoSnapshot | null },
+): Metrics {
   const fuentes: FuenteMetrica[] = [];
   const metricas: Partial<Record<MetricaId, ValorMetrica>> = {};
 
-  const { seo, trafico, geo, resumen } = tablero;
+  const { seo, trafico, geo, periodo } = tablero;
   const anuncios = tablero.anuncios ?? null;
 
   if (seo) {
@@ -103,8 +113,14 @@ export function calcularMetricas(tablero: TableroCliente): Metrics {
 
   if (geo) {
     fuentes.push("geo");
-    // La visibilidad vive en el Resumen; si el tablero no lo trae (recortado) no se inventa.
-    if (resumen) metricas["geo.visibilidad"] = desdeKpi("geo", resumen.kpis.visibilidadIa);
+    const snapGeo = opciones?.geo;
+    if (snapGeo) {
+      const a = indicadoresGeo(snapGeo, periodo.desde, periodo.hasta);
+      const p = indicadoresGeo(snapGeo, periodo.anteriorDesde, periodo.anteriorHasta);
+      metricas["geo.visibilidad"] = a.hayDatos
+        ? armar("geo", "porcentaje", false, a.visibilidad, p.hayDatos ? p.visibilidad : null)
+        : armar("geo", "porcentaje", false, null, null);
+    }
     metricas["geo.cuotaDeVoz"] = desdeKpi("geo", geo.kpis.cuotaDeVoz);
   }
 

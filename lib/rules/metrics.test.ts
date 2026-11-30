@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { Metrics, RuleResult, type Kpi, type TableroCliente } from "@/lib/contracts";
+import {
+  Metrics,
+  RuleResult,
+  type GeoSnapshot,
+  type Kpi,
+  type TableroCliente,
+} from "@/lib/contracts";
 import { crearFuenteDemo } from "@/lib/sources/demo";
 import { evaluate } from "./evaluate";
 import { crearKpi } from "./kpi";
@@ -199,23 +205,66 @@ describe("calcularMetricas: secciones", () => {
     expect(m.metricas["metaAds.frecuencia"]).toMatchObject({ valor: null, anterior: null });
   });
 
-  it("GEO: visibilidad desde el Resumen y cuota de voz; sin Resumen no hay visibilidad", () => {
+  describe("GEO: visibilidad desde el snapshot geo", () => {
+    // AHORA 2026-11-26, 28d → actual 10-29..11-25, anterior 10-01..10-28.
+    const ob = (fecha: string, mencionada: boolean, marca = "BECO") => ({
+      fecha,
+      motor: "chatgpt" as const,
+      consulta: "q",
+      marca,
+      mencionada,
+      citadaComoFuente: false,
+      urlsCitadas: [],
+    });
+    const snapGeo = (observaciones: ReturnType<typeof ob>[]): GeoSnapshot => ({
+      marcaCliente: "BECO",
+      competidores: ["Rival"],
+      desde: "2026-01-01",
+      hasta: "2026-11-25",
+      observaciones,
+      obtenidoEn: "2026-11-26T11:00:00.000Z",
+    });
     const geo = { kpis: { cuotaDeVoz: k(0.2, 0.25, "porcentaje") } };
-    const resumen = { kpis: { visibilidadIa: k(0.3, 0.4, "porcentaje") } };
-    const m = calcularMetricas(base({ geo, resumen }));
-    expect(m.fuentes).toEqual(["geo"]);
-    expect(m.metricas["geo.visibilidad"]!.diferencia).toBeCloseTo(-0.1);
-    expect(m.metricas["geo.cuotaDeVoz"]!.valor).toBe(0.2);
-    const sinResumen = calcularMetricas(base({ geo, resumen: null }));
-    expect(sinResumen.metricas["geo.visibilidad"]).toBeUndefined();
-    expect(sinResumen.metricas["geo.cuotaDeVoz"]).toBeDefined();
-  });
 
-  it("geo null aunque el Resumen traiga visibilidadIa: no hay métricas geo", () => {
-    const resumen = { kpis: { visibilidadIa: k(0, null, "porcentaje") } };
-    const m = calcularMetricas(base({ resumen }));
-    expect(m.fuentes).toEqual([]);
-    expect(m.metricas["geo.visibilidad"]).toBeUndefined();
+    it("visibilidad = menciones / observaciones del cliente, actual y anterior", () => {
+      const snap = snapGeo([
+        ob("2026-11-10", true),
+        ob("2026-11-11", true),
+        ob("2026-11-12", true),
+        ob("2026-11-13", false),
+        ob("2026-11-13", true, "Rival"), // no cuenta: es de otra marca
+        ob("2026-10-10", true),
+        ob("2026-10-11", false),
+      ]);
+      const m = calcularMetricas(base({ geo }), { geo: snap });
+      expect(m.fuentes).toEqual(["geo"]);
+      expect(m.metricas["geo.visibilidad"]).toMatchObject({ valor: 0.75, anterior: 0.5 });
+      expect(m.metricas["geo.visibilidad"]!.diferencia).toBeCloseTo(0.25);
+      expect(m.metricas["geo.cuotaDeVoz"]!.valor).toBe(0.2);
+    });
+
+    it("sin snapshot geo no hay visibilidad (no se inventa); la cuota de voz sí", () => {
+      const m = calcularMetricas(base({ geo }));
+      expect(m.metricas["geo.visibilidad"]).toBeUndefined();
+      expect(m.metricas["geo.cuotaDeVoz"]).toBeDefined();
+    });
+
+    it("periodo actual sin observaciones del cliente: valor null; anterior sin datos: null", () => {
+      const vacio = calcularMetricas(base({ geo }), { geo: snapGeo([ob("2026-10-10", true)]) });
+      expect(vacio.metricas["geo.visibilidad"]).toMatchObject({ valor: null, anterior: null });
+      const sinPrev = calcularMetricas(base({ geo }), { geo: snapGeo([ob("2026-11-10", false)]) });
+      expect(sinPrev.metricas["geo.visibilidad"]).toMatchObject({
+        valor: 0,
+        anterior: null,
+        variacion: null,
+      });
+    });
+
+    it("tablero sin sección geo: no hay métricas geo aunque se pase el snapshot", () => {
+      const m = calcularMetricas(base(), { geo: snapGeo([ob("2026-11-10", true)]) });
+      expect(m.fuentes).toEqual([]);
+      expect(m.metricas["geo.visibilidad"]).toBeUndefined();
+    });
   });
 
   it("nunca produce NaN ni Infinity", () => {
@@ -262,15 +311,14 @@ describe("integración: demo → tablero → métricas → reglas", () => {
       esDemo: true,
     });
 
-    const metrics = calcularMetricas(tablero);
+    const metrics = calcularMetricas(tablero, { geo });
     expect(Metrics.safeParse(metrics).success).toBe(true);
     expect(metrics.fuentes).toEqual(["gsc", "ga4", "geo"]);
     // Las cifras coinciden con las del tablero.
     expect(metrics.metricas["gsc.clics"]!.valor).toBe(tablero.seo!.kpis.clics.valor);
     expect(metrics.metricas["ga4.sesiones"]!.valor).toBe(tablero.trafico!.kpis.sesiones.valor);
-    expect(metrics.metricas["geo.visibilidad"]!.valor).toBe(
-      tablero.resumen!.kpis.visibilidadIa.valor,
-    );
+    expect(metrics.metricas["geo.visibilidad"]!.valor).toBeGreaterThanOrEqual(0);
+    expect(metrics.metricas["geo.visibilidad"]!.valor).toBeLessThanOrEqual(1);
 
     const resultados = evaluate(metrics);
     expect(resultados.length).toBeGreaterThan(0);
@@ -280,6 +328,8 @@ describe("integración: demo → tablero → métricas → reglas", () => {
       resultados.filter((r) => r.fuente === "metaAds").every((r) => r.estado === "sin-datos"),
     ).toBe(true);
     // Determinismo extremo a extremo.
-    expect(JSON.stringify(evaluate(calcularMetricas(tablero)))).toBe(JSON.stringify(resultados));
+    expect(JSON.stringify(evaluate(calcularMetricas(tablero, { geo })))).toBe(
+      JSON.stringify(resultados),
+    );
   }, 30_000);
 });

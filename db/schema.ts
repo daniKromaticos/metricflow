@@ -181,7 +181,8 @@ export const dataSources = pgTable(
  * Una fila por cliente y tipo:
  * - `historico`: rango completo guardado en ga4_daily (su `desde` marca hasta dónde llega
  *   el histórico; la sync rellena si es posterior al inicio de las series del tablero).
- * - `actual` / `anterior`: periodo del tablero y el anterior en el momento de sincronizar.
+ * - `<preset>:actual` / `<preset>:anterior`: periodo de cada PresetPeriodo y su anterior en el
+ *   momento de sincronizar.
  */
 export const ga4Totales = pgTable(
   "ga4_totales",
@@ -203,7 +204,7 @@ export const ga4Totales = pgTable(
   (t) => [
     primaryKey({ columns: [t.clientId, t.tipo] }),
     check("ga4_totales_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
-    check("ga4_totales_tipo", sql`${t.tipo} IN ('historico', 'actual', 'anterior')`),
+    check("ga4_totales_tipo", sql`${t.tipo} = 'historico' OR ${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`),
     check("ga4_totales_rango", sql`${t.desde} <= ${t.hasta}`),
     check("ga4_totales_no_negativos", sql`${t.activeUsers} >= 0 AND ${t.organicActiveUsers} >= 0`),
   ],
@@ -285,7 +286,8 @@ export const metaAdsDaily = pgTable(
 
 /**
  * Alcance exacto por rango (personas únicas), calculado por Meta. Mismo esquema que
- * ga4_totales: tipo 'historico' (rango completo guardado), 'actual' y 'anterior'.
+ * ga4_totales: tipo 'historico' (rango completo guardado) y '<preset>:actual|anterior'
+ * por cada PresetPeriodo (lib/contracts/tablero.ts).
  */
 export const metaAdsAlcance = pgTable(
   "meta_ads_alcance",
@@ -304,7 +306,7 @@ export const metaAdsAlcance = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.clientId, t.tipo] }),
-    check("meta_ads_alcance_tipo", sql`${t.tipo} IN ('historico', 'actual', 'anterior')`),
+    check("meta_ads_alcance_tipo", sql`${t.tipo} = 'historico' OR ${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`),
     check("meta_ads_alcance_rango", sql`${t.desde} <= ${t.hasta}`),
     check("meta_ads_alcance_no_negativo", sql`${t.reach} >= 0`),
     check("meta_ads_alcance_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
@@ -343,7 +345,7 @@ export const metaAdsCampaigns = pgTable(
   ],
 ).enableRLS();
 
-/** Alcance exacto por campaña y rango (hoy solo tipo 'actual'). Se reemplaza en cada sync. */
+/** Alcance exacto por campaña y rango (tipo '<preset>:actual'). Se reemplaza en cada sync. */
 export const metaAdsAlcanceCampana = pgTable(
   "meta_ads_alcance_campana",
   {
@@ -359,7 +361,7 @@ export const metaAdsAlcanceCampana = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.clientId, t.campaignId, t.tipo] }),
-    check("meta_ads_alcance_campana_tipo", sql`${t.tipo} IN ('actual', 'anterior')`),
+    check("meta_ads_alcance_campana_tipo", sql`${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`),
     check("meta_ads_alcance_campana_rango", sql`${t.desde} <= ${t.hasta}`),
     check("meta_ads_alcance_campana_no_negativo", sql`${t.reach} >= 0`),
   ],

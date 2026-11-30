@@ -4,9 +4,13 @@ import { and, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { dataSources, ga4Daily, ga4Paginas, ga4Totales } from "@/db/schema";
 import type { Ga4Pagina } from "@/lib/contracts";
-import { calcularPeriodo, ultimosMeses } from "@/lib/rules/periodos";
+import { ultimosMeses } from "@/lib/rules/periodos";
 import type { FuenteGa4Extendida } from "./ga4";
 import { ErrorGa4 } from "./ga4-errores";
+import { rangosDeTodosLosPresets, rangosUnicos } from "./tipos-periodo";
+
+/** Las páginas top solo se piden para el periodo actual del preset por defecto. */
+export const TIPO_PAGINAS = "28d:actual";
 
 /** Primera sincronización: cuántos días hacia atrás. */
 export const DIAS_PRIMERA_SINCRONIZACION = 90;
@@ -120,10 +124,12 @@ export async function sincronizarGa4(opciones: {
     origenPropiedadId = propiedadId;
 
     const hasta = aFechaIso(ahora);
-    const periodo = calcularPeriodo(ahora);
+    const rangosPresets = rangosDeTodosLosPresets(ahora);
     const inicioSeries = `${ultimosMeses(ahora, 12)[0]}-01`;
-    const inicioHistorico =
-      inicioSeries < periodo.anteriorDesde ? inicioSeries : periodo.anteriorDesde;
+    // El histórico cubre la serie de 12 meses y el periodo anterior más antiguo de los presets.
+    const inicioHistorico = [inicioSeries, ...rangosPresets.map((r) => r.desde)].reduce((a, b) =>
+      a < b ? a : b,
+    );
 
     const [historicoGuardado] = await baseDeDatos
       .select({ desde: ga4Totales.desde })
@@ -143,16 +149,24 @@ export async function sincronizarGa4(opciones: {
 
     // 2. Fuera de transacción: la llamada de red puede tardar segundos y no debe retener una
     // conexión del pooler ni dejar la sesión "idle in transaction".
+    // Ventana móvil: el histórico siempre empieza en inicioHistorico.
+    const rangosTipo = [{ tipo: "historico", desde: inicioHistorico, hasta }, ...rangosPresets];
+    const rangoPaginas = rangosTipo.find((r) => r.tipo === TIPO_PAGINAS)!;
     const [snapshot, totales] = await Promise.all([
       fuente.obtenerDiario({ propiedadId, desde, hasta }),
       fuente.obtenerTotales({
         propiedadId,
-        // Ventana móvil: el histórico siempre empieza en inicioHistorico.
-        historico: { desde: inicioHistorico, hasta },
-        actual: { desde: periodo.desde, hasta: periodo.hasta },
-        anterior: { desde: periodo.anteriorDesde, hasta: periodo.anteriorHasta },
+        // Sin repetir: dos presets pueden compartir rango y no se pide dos veces.
+        rangos: rangosUnicos(rangosTipo).map(({ desde, hasta }) => ({ desde, hasta })),
+        rangoPaginas: { desde: rangoPaginas.desde, hasta: rangoPaginas.hasta },
       }),
     ]);
+    const usuariosDe = (r: { desde: string; hasta: string }) => {
+      const u = totales.usuarios.find((x) => x.desde === r.desde && x.hasta === r.hasta);
+      if (!u)
+        throw new ErrorGa4("GA4 no devolvió los usuarios de uno de los rangos pedidos.", "otro");
+      return u;
+    };
 
     // 3. Transacción corta: solo escritura.
     return await baseDeDatos.transaction(async (tx) => {
@@ -237,18 +251,22 @@ export async function sincronizarGa4(opciones: {
         await tx.insert(ga4Daily).values(filas.slice(i, i + TAMANO_LOTE));
       }
 
-      const filasTotales = (["historico", "actual", "anterior"] as const).map((tipo) => ({
-        clientId,
-        tipo,
-        desde: totales[tipo].desde,
-        hasta: totales[tipo].hasta,
-        activeUsers: totales[tipo].usuariosActivos,
-        organicActiveUsers: totales[tipo].usuariosOrganicos,
-        timeZone: totales.zonaHoraria || snapshot.zonaHoraria,
-        currency: snapshot.moneda,
-        // Mismo `ahora` con el que se calcularon los periodos: calcularPeriodo(synced_at) los reproduce.
-        syncedAt: ahora,
-      }));
+      // Una fila por tipo aunque dos presets compartan rango.
+      const filasTotales = rangosTipo.map(({ tipo, desde, hasta }) => {
+        const u = usuariosDe({ desde, hasta });
+        return {
+          clientId,
+          tipo,
+          desde,
+          hasta,
+          activeUsers: u.usuariosActivos,
+          organicActiveUsers: u.usuariosOrganicos,
+          timeZone: totales.zonaHoraria || snapshot.zonaHoraria,
+          currency: snapshot.moneda,
+          // Mismo `ahora` con el que se calcularon los periodos: calcularPeriodo(synced_at) los reproduce.
+          syncedAt: ahora,
+        };
+      });
       await tx.delete(ga4Totales).where(eq(ga4Totales.clientId, clientId));
       await tx.insert(ga4Totales).values(filasTotales);
 
@@ -257,8 +275,8 @@ export async function sincronizarGa4(opciones: {
         clientId,
         path: p.ruta,
         title: p.titulo,
-        desde: totales.actual.desde,
-        hasta: totales.actual.hasta,
+        desde: rangoPaginas.desde,
+        hasta: rangoPaginas.hasta,
         views: p.vistas,
         activeUsers: p.usuariosActivos,
         engagementSeconds: p.tiempoInteraccionSeg,

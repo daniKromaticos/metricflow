@@ -3,10 +3,22 @@ import {
   anunciosEjemplo,
   tableroConAnuncios,
 } from "@/components/tablero/__fixtures__/anuncios-ejemplo";
-import { SECCIONES_TABLERO, type SeccionTablero, TableroCliente } from "@/lib/contracts";
+import {
+  type GrupoResumen,
+  type KpiResumen,
+  SECCIONES_TABLERO,
+  type SeccionTablero,
+  TableroCliente,
+} from "@/lib/contracts";
 import type { Usuario } from "@/lib/dal";
-import { calcularPeriodo } from "@/lib/rules/periodos";
-import { momentoDelTablero, rangoDelTablero, recortarTablero, tableroDesdeDemo } from "./tablero";
+import { calcularPeriodo, periodosDeTodosLosPresets } from "@/lib/rules/periodos";
+import {
+  kpiVisibleParaCliente,
+  momentoDelTablero,
+  rangoDelTablero,
+  recortarTablero,
+  tableroDesdeDemo,
+} from "./tablero";
 
 const ahora = new Date("2026-11-26T12:00:00Z");
 
@@ -17,6 +29,14 @@ describe("rangoDelTablero", () => {
     expect(rango.hasta).toBe("2026-11-25");
     expect(rango.desde).toBe("2025-12-01");
     expect(rango.desde <= periodo.anteriorDesde).toBe(true);
+  });
+
+  it("cubre el anterior de todos los presets del filtro", () => {
+    const rango = rangoDelTablero(ahora);
+    for (const { periodo } of periodosDeTodosLosPresets(ahora)) {
+      expect(rango.desde <= periodo.anteriorDesde).toBe(true);
+      expect(rango.hasta >= periodo.hasta).toBe(true);
+    }
   });
 });
 
@@ -34,9 +54,23 @@ describe("tableroDesdeDemo", () => {
     expect(tablero.trafico).not.toBeNull();
     expect(tablero.tendencias).not.toBeNull();
     expect(tablero.geo).not.toBeNull();
-    expect(tablero.resumen!.kpis.clicsOrganicos.valor).toBeGreaterThan(0);
-    expect(tablero.resumen!.kpis.clicsOrganicos.anterior).not.toBeNull();
+    const seo = tablero.resumen!.grupos.find((g) => g.clave === "seo")!;
+    const clics = seo.kpis.find((k) => k.clave === "clicsOrganicos")!;
+    expect(clics.valor).toBeGreaterThan(0);
+    expect(clics.anterior).not.toBeNull();
     expect(tablero.resumen!.evolucion.length).toBeGreaterThan(0);
+  }, 20_000);
+
+  it("usa el preset pedido para el periodo", async () => {
+    const tablero = await tableroDesdeDemo({
+      cliente: { nombre: "B", slug: "b" },
+      escenario: "beco",
+      ahora,
+      preset: "7d",
+    });
+    expect(tablero.periodo.preset).toBe("7d");
+    expect(tablero.periodo.desde).toBe("2026-11-19");
+    expect(tablero.periodo.hasta).toBe("2026-11-25");
   }, 20_000);
 
   it("es determinista: el mismo día da el mismo tablero", async () => {
@@ -87,51 +121,86 @@ describe("recortarTablero", () => {
     expect(recortarTablero(tablero, admin)).toBe(tablero);
   }, 20_000);
 
-  it("un cliente solo recibe sus secciones; el resto sale null, también su fecha", async () => {
-    const recortado = recortarTablero(await demo(), cliente(["trafico"]));
-    expect(recortado.trafico).not.toBeNull();
-    expect(recortado.resumen).toBeNull();
+  it("un cliente solo recibe el Resumen, aunque tenga otras secciones guardadas", async () => {
+    const recortado = recortarTablero(await demo(), cliente(["resumen", "trafico", "anuncios"]));
+    expect(recortado.resumen).not.toBeNull();
     expect(recortado.seo).toBeNull();
+    expect(recortado.trafico).toBeNull();
     expect(recortado.tendencias).toBeNull();
     expect(recortado.geo).toBeNull();
     expect(recortado.anuncios).toBeNull();
+    // Conserva las fechas de las fuentes del Resumen, no las demás.
     expect(recortado.actualizacion.ga4).not.toBeNull();
-    expect(recortado.actualizacion.gsc).toBeNull();
+    expect(recortado.actualizacion.gsc).not.toBeNull();
     expect(recortado.actualizacion.trends).toBeNull();
     expect(recortado.actualizacion.geo).toBeNull();
     expect(TableroCliente.safeParse(recortado).success).toBe(true);
   }, 20_000);
 
-  it("un cliente con Anuncios recibe las campañas sin presupuesto; la agencia sí lo ve", () => {
-    const conPresupuesto = anunciosEjemplo.campanas.filter((c) => c.presupuesto !== null);
-    expect(conPresupuesto.length).toBeGreaterThan(0);
-
-    const recortado = recortarTablero(tableroConAnuncios, cliente(["anuncios"]));
-    expect(recortado.anuncios).not.toBeNull();
-    expect(recortado.anuncios!.presupuestoVisible).toBe(false);
-    expect(recortado.anuncios!.campanas).toHaveLength(anunciosEjemplo.campanas.length);
-    expect(recortado.anuncios!.campanas.every((c) => c.presupuesto === null)).toBe(true);
-    // El resto de cifras llega intacto.
-    expect(recortado.anuncios!.campanas.map((c) => c.gasto)).toEqual(
-      anunciosEjemplo.campanas.map((c) => c.gasto),
-    );
-    expect(TableroCliente.safeParse(recortado).success).toBe(true);
-
-    const admin: Usuario = {
-      id: "u1",
-      email: "ana@agencia.com",
-      rol: "admin",
-      clienteId: null,
-      secciones: [...SECCIONES_TABLERO],
-    };
-    expect(recortarTablero(tableroConAnuncios, admin).anuncios).toBe(tableroConAnuncios.anuncios);
+  it("un cliente con Anuncios guardado no recibe la sección (ni sus presupuestos)", () => {
+    const recortado = recortarTablero(tableroConAnuncios, cliente(["resumen", "anuncios"]));
+    expect(recortado.anuncios).toBeNull();
+    expect(JSON.stringify(recortado)).not.toContain(String(anunciosEjemplo.campanas[0]!.campanaId));
   });
 
-  it("con Resumen conserva las fechas de las fuentes que usa el Resumen", async () => {
-    const recortado = recortarTablero(await demo(), cliente(["resumen"]));
-    expect(recortado.resumen).not.toBeNull();
-    expect(recortado.seo).toBeNull();
-    expect(recortado.actualizacion.gsc).not.toBeNull();
-    expect(recortado.actualizacion.trends).toBeNull();
-  }, 20_000);
+  describe("Resumen del cliente: sin ceros, sin datos vacíos y sin evolución", () => {
+    const kpi = (clave: string, valor: number, extra: Partial<KpiResumen> = {}): KpiResumen => ({
+      clave,
+      etiqueta: clave,
+      valor,
+      anterior: null,
+      variacion: null,
+      formato: "entero",
+      mejorSiBaja: false,
+      ...extra,
+    });
+    const grupo = (g: Partial<GrupoResumen> & Pick<GrupoResumen, "clave">): GrupoResumen => ({
+      titulo: g.clave,
+      moneda: null,
+      conectado: true,
+      kpis: [],
+      ...g,
+    });
+    const base = async (grupos: GrupoResumen[]): Promise<TableroCliente> => {
+      const t = await demo();
+      return { ...t, resumen: { grupos, evolucion: t.resumen!.evolucion } };
+    };
+
+    it("kpiVisibleParaCliente: fuera valor 0 y sinDato", () => {
+      expect(kpiVisibleParaCliente(kpi("a", 5))).toBe(true);
+      expect(kpiVisibleParaCliente(kpi("a", 0))).toBe(false);
+      expect(kpiVisibleParaCliente(kpi("a", 0, { sinDato: true }))).toBe(false);
+      expect(kpiVisibleParaCliente(kpi("a", 3, { sinDato: true }))).toBe(false);
+      // Una variación negativa con valor > 0 se sigue mostrando.
+      expect(kpiVisibleParaCliente(kpi("a", 1, { anterior: 10, variacion: -0.9 }))).toBe(true);
+    });
+
+    it("quita KPIs en 0, grupos vacíos o sin conectar y la evolución", async () => {
+      const t = await base([
+        grupo({ clave: "anuncios", conectado: false, kpis: [kpi("gasto", 0)] }),
+        grupo({ clave: "trafico", kpis: [kpi("usuarios", 120), kpi("conversiones", 0)] }),
+        grupo({ clave: "seo", kpis: [kpi("clicsOrganicos", 0), kpi("ctr", 0, { sinDato: true })] }),
+      ]);
+      const recortado = recortarTablero(t, cliente(["resumen"]));
+      expect(recortado.resumen!.evolucion).toEqual([]);
+      expect(recortado.resumen!.grupos.map((g) => g.clave)).toEqual(["trafico"]);
+      expect(recortado.resumen!.grupos[0]!.kpis.map((k) => k.clave)).toEqual(["usuarios"]);
+      expect(TableroCliente.safeParse(recortado).success).toBe(true);
+    }, 20_000);
+
+    it("la agencia ve todos los grupos y KPIs, también los ceros", async () => {
+      const t = await base([
+        grupo({ clave: "anuncios", conectado: false, kpis: [kpi("gasto", 0)] }),
+        grupo({ clave: "seo", kpis: [kpi("clicsOrganicos", 0)] }),
+      ]);
+      const admin: Usuario = {
+        id: "u1",
+        email: "ana@agencia.com",
+        rol: "admin",
+        clienteId: null,
+        secciones: [...SECCIONES_TABLERO],
+      };
+      expect(recortarTablero(t, admin)).toBe(t);
+    }, 20_000);
+  });
 });

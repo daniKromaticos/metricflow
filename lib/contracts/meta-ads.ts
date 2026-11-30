@@ -160,15 +160,15 @@ export const MetaAdsConsulta = z
           .object({ desde: z.iso.date(), hasta: z.iso.date() })
           .refine((r) => r.desde <= r.hasta, { path: ["hasta"] }),
       )
-      .max(10),
-    /** Rangos de los que se quiere el alcance exacto POR CAMPAÑA (hoy: el periodo actual). */
+      .max(12),
+    /** Rangos de los que se quiere el alcance exacto POR CAMPAÑA (el actual de cada preset). */
     rangosAlcanceCampanas: z
       .array(
         z
           .object({ desde: z.iso.date(), hasta: z.iso.date() })
           .refine((r) => r.desde <= r.hasta, { path: ["hasta"] }),
       )
-      .max(3)
+      .max(5)
       .default([]),
   })
   .refine((c) => c.desde <= c.hasta, { path: ["hasta"], message: "hasta debe ser ≥ desde" });

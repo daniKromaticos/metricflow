@@ -6,7 +6,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { TableroCliente } from "@/lib/contracts";
+import { PRESET_POR_DEFECTO, type PresetPeriodo, type TableroCliente } from "@/lib/contracts";
 import { Barras } from "./barras";
 import { formatearDuracion, formatearEntero, formatearPorcentaje } from "./formato";
 import { GraficosEvolucion } from "./graficos-evolucion";
@@ -17,9 +17,12 @@ import { RejillaKpis } from "./tarjeta-kpi";
 export function SeccionTrafico({
   tablero,
   puedeConectar = true,
+  preset = PRESET_POR_DEFECTO,
 }: {
   tablero: TableroCliente;
   puedeConectar?: boolean;
+  /** Periodo elegido: las páginas más visitadas solo existen para los últimos 28 días. */
+  preset?: PresetPeriodo;
 }) {
   const { trafico, periodo, actualizacion } = tablero;
   if (!trafico)
@@ -84,7 +87,13 @@ export function SeccionTrafico({
           className="lg:col-span-3"
         >
           {trafico.paginas.length === 0 ? (
-            <SinDatos />
+            <SinDatos
+              texto={
+                preset === PRESET_POR_DEFECTO
+                  ? undefined
+                  : "Las páginas más visitadas solo están disponibles para los últimos 28 días."
+              }
+            />
           ) : (
             <Table>
               <caption className="sr-only">Páginas más visitadas</caption>

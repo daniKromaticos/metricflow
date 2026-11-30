@@ -1,4 +1,4 @@
-import type { Kpi, SerieMensual, TableroCliente } from "@/lib/contracts";
+import type { Kpi, KpiResumen, SerieMensual, TableroCliente } from "@/lib/contracts";
 
 /**
  * Fixture de TableroCliente para desarrollar y testear la UI sin lib/rules ni lib/sources.
@@ -30,6 +30,18 @@ function kpi(
 ): Kpi {
   const variacion = anterior ? (valor - anterior) / anterior : null;
   return { etiqueta, valor, anterior, variacion, formato, mejorSiBaja };
+}
+
+/** KPI del Resumen: un Kpi con su clave estable dentro del grupo. */
+function kpiR(
+  clave: string,
+  etiqueta: string,
+  valor: number,
+  anterior: number | null,
+  formato: Kpi["formato"],
+  mejorSiBaja = false,
+): KpiResumen {
+  return { clave, ...kpi(etiqueta, valor, anterior, formato, mejorSiBaja) };
 }
 
 /** Serie de 12 meses con crecimiento suave y algo de ruido determinista; el último mes es parcial. */
@@ -128,15 +140,44 @@ export const tableroEjemplo: TableroCliente = {
   },
   esDemo: true,
   resumen: {
-    kpis: {
-      clicsOrganicos: kpi("Clics orgánicos", 8420, 7390, "entero"),
-      impresiones: kpi("Impresiones", 186500, 171200, "entero"),
-      posicionMedia: kpi("Posición media", 7.3, 8.1, "posicion", true),
-      ctr: kpi("CTR", 0.0451, 0.0432, "porcentaje"),
-      usuariosOrganicos: kpi("Usuarios orgánicos", 6180, 5920, "entero"),
-      sesionesOrganicas: kpi("Sesiones orgánicas", 7940, 7610, "entero"),
-      visibilidadIa: kpi("Visibilidad en IA", 0.34, 0.37, "porcentaje"),
-    },
+    grupos: [
+      {
+        clave: "anuncios",
+        titulo: "Anuncios (Meta Ads)",
+        moneda: "ARS",
+        conectado: true,
+        kpis: [
+          kpiR("alcance", "Alcance", 482_000, 455_000, "entero"),
+          kpiR("impresiones", "Impresiones", 612_400, 566_900, "entero"),
+          kpiR("clicsEnlace", "Clics en el enlace", 9840, 8750, "entero"),
+        ],
+      },
+      {
+        clave: "trafico",
+        titulo: "Tráfico web (GA4)",
+        moneda: "ARS",
+        conectado: true,
+        kpis: [
+          kpiR("usuarios", "Usuarios", 14250, 13100, "entero"),
+          kpiR("sesiones", "Sesiones", 19800, 18400, "entero"),
+          kpiR("conversiones", "Conversiones", 412, 361, "decimal"),
+          kpiR("usuariosOrganicos", "Usuarios orgánicos", 6180, 5920, "entero"),
+          kpiR("sesionesOrganicas", "Sesiones orgánicas", 7940, 7610, "entero"),
+        ],
+      },
+      {
+        clave: "seo",
+        titulo: "Posicionamiento en Google",
+        moneda: null,
+        conectado: true,
+        kpis: [
+          kpiR("clicsOrganicos", "Clics orgánicos", 8420, 7390, "entero"),
+          kpiR("impresiones", "Impresiones", 186500, 171200, "entero"),
+          kpiR("ctr", "CTR", 0.0451, 0.0432, "porcentaje"),
+          kpiR("posicionMedia", "Posición media", 7.3, 8.1, "posicion", true),
+        ],
+      },
+    ],
     evolucion: [
       serie("clics", "Clics orgánicos", "entero", 5200, 9300),
       serie("impresiones", "Impresiones", "entero", 128000, 205000),

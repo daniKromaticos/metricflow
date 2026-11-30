@@ -2,7 +2,12 @@
  * Lógica pura de autorización (sin Next ni Supabase): la usan lib/dal.ts y las acciones de auth.
  */
 
-import { SECCIONES_TABLERO, type SeccionTablero, UsuarioAcceso } from "@/lib/contracts/acceso";
+import {
+  SECCIONES_CLIENTE,
+  SECCIONES_TABLERO,
+  type SeccionTablero,
+  UsuarioAcceso,
+} from "@/lib/contracts/acceso";
 
 /** Claims del JWT de Supabase que nos importan. Solo `app_metadata` (no editable por el usuario). */
 export type ClaimsSesion = {
@@ -59,7 +64,8 @@ export type FilaUsuario = {
  * Segunda barrera: ¿qué puede hacer esta identidad?
  * - Email en ALLOWED_EMAILS → admin de arranque, tenga o no fila (evita quedarse fuera).
  * - Si no: fila de `usuarios` con el MISMO id y email, activa y coherente con su rol.
- *   Cualquier incoherencia (cliente sin workspace o sin secciones válidas) → sin acceso.
+ *   Cualquier incoherencia (cliente sin workspace) → sin acceso. Un cliente recibe siempre
+ *   SECCIONES_CLIENTE: lo guardado en usuarios.secciones se ignora (sin permisos por sección).
  * Las cuentas solo se crean por invitación (registro público desactivado).
  */
 export function resolverAcceso(
@@ -86,7 +92,7 @@ export function resolverAcceso(
           email: fila.email,
           rol: fila.rol,
           clienteId: fila.clientId,
-          secciones: fila.secciones,
+          secciones: [...SECCIONES_CLIENTE],
         }
       : {
           id: fila.id,
@@ -131,7 +137,8 @@ export function puedeVerCliente(usuario: Usuario, clientId: string): boolean {
 
 /** ¿Puede ver esta sección del tablero? */
 export function puedeVerSeccion(usuario: Usuario, seccion: SeccionTablero): boolean {
-  return esAgencia(usuario) || usuario.secciones.includes(seccion);
+  // Cliente: solo SECCIONES_CLIENTE, aunque un Usuario construido a mano traiga otras.
+  return esAgencia(usuario) || (SECCIONES_CLIENTE.includes(seccion) && usuario.secciones.includes(seccion));
 }
 
 /** Ventana en la que una sesión creada desde un enlace de correo puede fijar la contraseña. */

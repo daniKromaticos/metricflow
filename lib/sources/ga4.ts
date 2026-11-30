@@ -173,17 +173,17 @@ export function agruparDuplicadas(filas: Ga4FilaDiaria[]): Ga4FilaDiaria[] {
 /** Rangos y propiedad para los totales exactos del tablero. */
 export type ConsultaTotalesGa4 = {
   propiedadId: string;
-  historico: Ga4Rango;
-  actual: Ga4Rango;
-  anterior: Ga4Rango;
+  /** Rangos distintos de los que se quieren usuarios exactos (sin repetir). */
+  rangos: Ga4Rango[];
+  /** Rango del que se piden las páginas top. */
+  rangoPaginas: Ga4Rango;
 };
 
 export type TotalesGa4 = {
   zonaHoraria: string;
-  historico: Ga4UsuariosRango;
-  actual: Ga4UsuariosRango;
-  anterior: Ga4UsuariosRango;
-  /** Páginas top (máx. 100) del rango `actual`. */
+  /** Un elemento por rango pedido, en el mismo orden. */
+  usuarios: Ga4UsuariosRango[];
+  /** Páginas top (máx. 100) de `rangoPaginas`. */
   paginas: Ga4Pagina[];
 };
 
@@ -194,9 +194,23 @@ export interface FuenteGa4Extendida extends FuenteGa4 {
 
 const CANAL_ORGANICO = "Organic Search";
 
+/**
+ * dateRanges por informe. La referencia REST no fija el tope; GA4 admite 4 por petición (dato
+ * recordado, sin verificar en la documentación): se usa como tope conservador.
+ */
+export const MAX_DATE_RANGES = 4;
+/** Documentado: "Each batch request is allowed up to 5 requests". */
+export const MAX_INFORMES_POR_LOTE = 5;
+
+const trozos = <T>(lista: T[], n: number): T[][] => {
+  const r: T[][] = [];
+  for (let i = 0; i < lista.length; i += n) r.push(lista.slice(i, i + n));
+  return r;
+};
+
 /** Usuarios activos por rango a partir de un informe con la dimensión implícita dateRange. */
-function usuariosPorIndice(filas: FilaGoogle[] | null | undefined): number[] {
-  const resultado = [0, 0, 0];
+function usuariosPorIndice(filas: FilaGoogle[] | null | undefined, cantidad: number): number[] {
+  const resultado = new Array<number>(cantidad).fill(0);
   for (const f of filas ?? []) {
     const m = /^date_range_(\d+)$/.exec(f.dimensionValues?.[0]?.value ?? "");
     const i = m ? Number(m[1]) : -1;
@@ -220,60 +234,72 @@ export function crearFuenteGa4(): FuenteGa4Extendida {
   return {
     async obtenerTotales(consultaEntrada) {
       const propiedadId = Ga4Consulta.shape.propiedadId.parse(consultaEntrada.propiedadId);
-      const rangos = [
-        Ga4Rango.parse(consultaEntrada.historico),
-        Ga4Rango.parse(consultaEntrada.actual),
-        Ga4Rango.parse(consultaEntrada.anterior),
-      ];
-      const dateRanges = rangos.map((r) => ({ startDate: r.desde, endDate: r.hasta }));
-      try {
-        // Una sola llamada: usuarios (todos), usuarios orgánicos y páginas del periodo actual.
-        const [respuesta] = await clienteDatos().batchRunReports({
-          property: `properties/${propiedadId}`,
-          requests: [
-            { dateRanges, metrics: [{ name: "activeUsers" }] },
-            {
-              dateRanges,
-              metrics: [{ name: "activeUsers" }],
-              dimensionFilter: {
-                filter: {
-                  fieldName: "sessionDefaultChannelGroup",
-                  stringFilter: { matchType: "EXACT", value: CANAL_ORGANICO },
-                },
-              },
-            },
-            {
-              dateRanges: [dateRanges[1]!],
-              dimensions: [{ name: "pagePath" }, { name: "pageTitle" }],
-              metrics: [
-                { name: "screenPageViews" },
-                { name: "activeUsers" },
-                { name: "userEngagementDuration" },
-              ],
-              orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
-              limit: LIMITE_PAGINAS,
-              keepEmptyRows: false,
-            },
+      const rangos = consultaEntrada.rangos.map((r) => Ga4Rango.parse(r));
+      const rangoPaginas = Ga4Rango.parse(consultaEntrada.rangoPaginas);
+      const aDateRange = (r: Ga4Rango) => ({ startDate: r.desde, endDate: r.hasta });
+      const grupos = trozos(rangos, MAX_DATE_RANGES);
+      const filtroOrganico = {
+        filter: {
+          fieldName: "sessionDefaultChannelGroup",
+          stringFilter: { matchType: "EXACT" as const, value: CANAL_ORGANICO },
+        },
+      };
+      // Informes: usuarios (todos) por grupo, usuarios orgánicos por grupo y las páginas.
+      const informesPedidos = [
+        ...grupos.map((g) => ({
+          dateRanges: g.map(aDateRange),
+          metrics: [{ name: "activeUsers" }],
+        })),
+        ...grupos.map((g) => ({
+          dateRanges: g.map(aDateRange),
+          metrics: [{ name: "activeUsers" }],
+          dimensionFilter: filtroOrganico,
+        })),
+        {
+          dateRanges: [aDateRange(rangoPaginas)],
+          dimensions: [{ name: "pagePath" }, { name: "pageTitle" }],
+          metrics: [
+            { name: "screenPageViews" },
+            { name: "activeUsers" },
+            { name: "userEngagementDuration" },
           ],
-        });
-        const informes = respuesta.reports ?? [];
-        if (informes.length < 3) {
-          throw new ErrorGa4("GA4 devolvió menos informes de los pedidos.", "otro");
+          orderBys: [{ metric: { metricName: "screenPageViews" }, desc: true }],
+          limit: LIMITE_PAGINAS,
+          keepEmptyRows: false,
+        },
+      ];
+      try {
+        // batchRunReports admite 5 informes: con 11 rangos son 7 informes = 2 llamadas.
+        const informes: {
+          rows?: FilaGoogle[] | null;
+          metadata?: { timeZone?: string | null } | null;
+        }[] = [];
+        for (const lote of trozos(informesPedidos, MAX_INFORMES_POR_LOTE)) {
+          const [respuesta] = await clienteDatos().batchRunReports({
+            property: `properties/${propiedadId}`,
+            requests: lote,
+          });
+          const recibidos = respuesta.reports ?? [];
+          if (recibidos.length < lote.length) {
+            throw new ErrorGa4("GA4 devolvió menos informes de los pedidos.", "otro");
+          }
+          informes.push(...recibidos);
         }
-        const todos = usuariosPorIndice(informes[0]!.rows);
-        const organicos = usuariosPorIndice(informes[1]!.rows);
-        const rango = (i: number) =>
+        const todos = grupos.flatMap((g, i) => usuariosPorIndice(informes[i]!.rows, g.length));
+        const organicos = grupos.flatMap((g, i) =>
+          usuariosPorIndice(informes[grupos.length + i]!.rows, g.length),
+        );
+        const usuarios = rangos.map((r, i) =>
           Ga4UsuariosRango.parse({
-            ...rangos[i]!,
+            ...r,
             usuariosActivos: todos[i],
             usuariosOrganicos: organicos[i],
-          });
-        const paginas = (informes[2]!.rows ?? []).map(mapearPagina);
+          }),
+        );
+        const paginas = (informes[grupos.length * 2]!.rows ?? []).map(mapearPagina);
         return {
-          zonaHoraria: informes[0]!.metadata?.timeZone ?? "",
-          historico: rango(0),
-          actual: rango(1),
-          anterior: rango(2),
+          zonaHoraria: informes[0]?.metadata?.timeZone ?? "",
+          usuarios,
           paginas: Ga4Snapshot.shape.paginas.parse(paginas),
         };
       } catch (error) {

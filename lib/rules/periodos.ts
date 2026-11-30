@@ -1,4 +1,4 @@
-import type { PeriodoComparado } from "@/lib/contracts";
+import { type PeriodoComparado, PresetPeriodo } from "@/lib/contracts";
 
 const MS_DIA = 86_400_000;
 
@@ -82,4 +82,80 @@ export function ultimosMeses(
 /** ¿La fecha cae dentro del rango cerrado [desde, hasta]? (comparación léxica de ISO). */
 export function enRango(fecha: string, desde: string, hasta: string): boolean {
   return fecha >= desde && fecha <= hasta;
+}
+
+/** Último día (1..31) del mes "YYYY-MM". */
+function diasDelMes(anioMes: string): number {
+  const [anio, mes] = anioMes.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(anio, mes, 0)).getUTCDate();
+}
+
+/** Mes "YYYY-MM" desplazado `delta` meses. */
+function moverMes(anioMes: string, delta: number): string {
+  const [anio, mes] = anioMes.split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(anio, mes - 1 + delta, 1)).toISOString().slice(0, 7);
+}
+
+/**
+ * Periodo comparado de un preset del filtro global (definición en lib/contracts/tablero.ts,
+ * PresetPeriodo). Todos terminan AYER en `zona` (por defecto la de la agencia).
+ */
+export function calcularPeriodoPreset(
+  ahora: Date,
+  preset: PresetPeriodo,
+  zona: string = ZONA_HORARIA_AGENCIA,
+): PeriodoComparado {
+  switch (preset) {
+    case "7d":
+      return { ...calcularPeriodo(ahora, 7, zona), preset };
+    case "28d":
+      return { ...calcularPeriodo(ahora, 28, zona), preset };
+    case "90d":
+      return { ...calcularPeriodo(ahora, 90, zona), preset };
+    case "este_mes": {
+      const hoy = hoyEnZona(ahora, zona);
+      const hasta = sumarDias(hoy, -1);
+      const mes = hasta.slice(0, 7);
+      const dias = Number(hasta.slice(8, 10));
+      const mesPrevio = moverMes(mes, -1);
+      const anteriorDesde = `${mesPrevio}-01`;
+      const anteriorHasta = sumarDias(anteriorDesde, Math.min(dias, diasDelMes(mesPrevio)) - 1);
+      return {
+        preset,
+        desde: `${mes}-01`,
+        hasta,
+        anteriorDesde,
+        anteriorHasta,
+        mesParcial: hoy.slice(0, 7),
+      };
+    }
+    case "mes_pasado": {
+      const hoy = hoyEnZona(ahora, zona);
+      const mes = moverMes(sumarDias(hoy, -1).slice(0, 7), -1);
+      const previo = moverMes(mes, -1);
+      return {
+        preset,
+        desde: `${mes}-01`,
+        hasta: `${mes}-${String(diasDelMes(mes)).padStart(2, "0")}`,
+        anteriorDesde: `${previo}-01`,
+        anteriorHasta: `${previo}-${String(diasDelMes(previo)).padStart(2, "0")}`,
+        mesParcial: hoy.slice(0, 7),
+      };
+    }
+  }
+}
+
+/**
+ * Los periodos de TODOS los presets, en el orden de PresetPeriodo. Lo usan las
+ * sincronizaciones para pedir las cifras no sumables exactas (usuarios GA4, alcance Meta) del
+ * actual y el anterior de cada preset, y rangoDelTablero para cubrir el más antiguo.
+ */
+export function periodosDeTodosLosPresets(
+  ahora: Date,
+  zona: string = ZONA_HORARIA_AGENCIA,
+): { preset: PresetPeriodo; periodo: PeriodoComparado }[] {
+  return PresetPeriodo.options.map((preset) => ({
+    preset,
+    periodo: calcularPeriodoPreset(ahora, preset, zona),
+  }));
 }

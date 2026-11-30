@@ -98,9 +98,10 @@ describe("permisos por rol", () => {
     await expect(requireAdmin()).rejects.toBeInstanceOf(SinPermiso);
   });
 
-  it("un cliente solo accede a su workspace y a sus secciones", async () => {
+  it("un cliente solo accede a su workspace y solo al Resumen", async () => {
     await expect(tieneAccesoCliente(CLIENTE)).resolves.toBe(true);
-    await expect(tieneAccesoCliente(CLIENTE, "trafico")).resolves.toBe(true);
+    await expect(tieneAccesoCliente(CLIENTE, "resumen")).resolves.toBe(true);
+    await expect(tieneAccesoCliente(CLIENTE, "trafico")).resolves.toBe(false);
     await expect(tieneAccesoCliente(CLIENTE, "anuncios")).resolves.toBe(false);
     await expect(tieneAccesoCliente(OTRO)).resolves.toBe(false);
   });

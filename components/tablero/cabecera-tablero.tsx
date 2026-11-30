@@ -1,23 +1,39 @@
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { SeccionTablero, TableroCliente } from "@/lib/contracts";
+import {
+  PRESET_POR_DEFECTO,
+  type PresetPeriodo,
+  type SeccionTablero,
+  type TableroCliente,
+} from "@/lib/contracts";
 import { LogoCliente } from "@/components/clientes/logo-cliente";
 import { DistintivoDemo } from "./distintivos";
 import { formatearRango } from "./formato";
 import { NavegacionSecciones } from "./navegacion-secciones";
+import { SelectorPeriodo } from "./selector-periodo";
 import { BarraCarga } from "@/components/marca/barra-carga";
 
-/** Cabecera del tablero: cliente, distintivo demo, periodo comparado y pestañas de sección. */
+/**
+ * Cabecera del tablero: cliente, distintivo demo, filtro y periodo comparado, y pestañas de
+ * sección. Cada página la renderiza (un layout no recibe searchParams) con el mismo tablero
+ * cacheado por (slug, preset).
+ */
 export function CabeceraTablero({
   tablero,
   secciones,
   esAgencia,
+  preset = PRESET_POR_DEFECTO,
+  mostrarPeriodo = true,
 }: {
   tablero: TableroCliente;
   /** Secciones que el usuario puede ver. */
   secciones: readonly SeccionTablero[];
   esAgencia: boolean;
+  /** Preset activo (viene de `?periodo=`). */
+  preset?: PresetPeriodo;
+  /** false en Conexiones, que no depende del periodo: sin selector ni rango. */
+  mostrarPeriodo?: boolean;
 }) {
   const { cliente, periodo, esDemo } = tablero;
   return (
@@ -43,15 +59,21 @@ export function CabeceraTablero({
           <h1 className="text-2xl font-semibold tracking-tight">{cliente.nombre}</h1>
           {esDemo ? <DistintivoDemo /> : null}
         </div>
-        <p className="text-sm text-muted-foreground">
-          Periodo: {formatearRango(periodo.desde, periodo.hasta)} · comparado con{" "}
-          {formatearRango(periodo.anteriorDesde, periodo.anteriorHasta)}
-        </p>
+        {mostrarPeriodo ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <p className="text-sm text-muted-foreground">
+              Periodo: {formatearRango(periodo.desde, periodo.hasta)} · comparado con{" "}
+              {formatearRango(periodo.anteriorDesde, periodo.anteriorHasta)}
+            </p>
+            <SelectorPeriodo preset={preset} />
+          </div>
+        ) : null}
       </div>
       <NavegacionSecciones
         slug={cliente.slug}
         secciones={secciones}
         mostrarConexiones={esAgencia}
+        preset={preset}
       />
     </header>
   );

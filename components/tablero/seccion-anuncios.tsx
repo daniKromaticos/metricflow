@@ -35,7 +35,7 @@ export function SeccionAnuncios({
       />
 
       <div className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium text-muted-foreground">Inversión y resultados</h3>
+        <h3 className="font-medium text-muted-foreground text-sm">Inversión y resultados</h3>
         <RejillaKpis
           periodo={periodo}
           moneda={moneda}
@@ -43,7 +43,7 @@ export function SeccionAnuncios({
         />
       </div>
       <div className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium text-muted-foreground">Entrega y eficiencia</h3>
+        <h3 className="font-medium text-muted-foreground text-sm">Entrega y eficiencia</h3>
         <RejillaKpis
           periodo={periodo}
           moneda={moneda}
