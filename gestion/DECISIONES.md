@@ -208,3 +208,15 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 - (c) View Transitions sin flag experimental, solo en el contenido, y respetando prefers-reduced-motion.
 - (d) Tour: se muestra automáticamente al rol cliente cuando tour_visto_en es NULL (también a los clientes que ya existen, porque para ellos es nuevo). Se marca como visto al terminar o al cerrar. Cualquiera puede relanzarlo con «Ver recorrido». Los pasos cuyo elemento no está en el DOM se omiten.
 - (e) Los textos de ayuda y del tour van en la UI, porque son textos y no cálculos.
+
+## 2026-12-02 · Tráfico web y Anuncios visibles para el rol cliente (versión simplificada)
+**Decisión:**
+- (a) El rol cliente ve la sección Tráfico web de su workspace, pero solo si GA4 está conectado. Si no lo está, ni la pestaña ni la ruta existen (responde 404). `SECCIONES_CLIENTE = ["resumen", "trafico", "anuncios"]` en `lib/contracts/acceso.ts`; `puedeVerSeccionConectada` en `lib/auth/autorizacion.ts`.
+- (b) El servidor (`traficoParaCliente` en `lib/tablero.ts`) quita las métricas internas que confunden o alarman: tiempo de interacción, ingresos (KPI y serie), agregados a favoritos, tasa de conversión, vistas de producto y tiempo medio por página. También quita los pasos del embudo (carrito, checkout, compras) cuando valen 0 o no tienen dato. Esos campos son opcionales en `SeccionTrafico`; la agencia usa `SeccionTraficoCompleta`.
+- (c) Corregido para todos los roles: las gráficas de Tráfico ignoraban el filtro de periodo y siempre mostraban 12 meses. Ahora usan `SeriePeriodo`: por día si el periodo dura ≤ 92 días, si no por mes. Se recortan a la cobertura del histórico (inicio y final). El Resumen sigue con su evolución mensual de 12 meses.
+- (e) Anuncios: igual que Tráfico, solo si Meta Ads está conectado (la demo no lo trae). `anunciosParaCliente` deja SOLO alcance, impresiones y clics en enlaces (lista blanca): sin gasto, CTR, CPC, CPM, compras, valor, ROAS ni coste por compra, sin evolución y sin tabla de campañas. Esos campos son opcionales en `SeccionAnuncios`; la agencia usa `SeccionAnunciosCompleta`.
+- (d) Pendiente aceptado: la pestaña se decide con una comprobación ligera (fila sincronizada de GA4 o de Meta Ads) y la página vuelve a comprobarlo con el snapshot validado. Si el snapshot es inválido, el cliente puede ver la pestaña y recibir 404.
+
+**Por qué:** el cliente puede ver su tráfico sin recibir cifras que se malinterpretan o generan alarma; el filtro de periodo debe aplicarse también a Tráfico.
+
+**Descartado:** ocultar las métricas solo en la UI según el rol (los datos llegarían igual al navegador; los permisos se deciden en el servidor). Mantener la evolución de 12 meses en Tráfico (contradice el filtro de periodo que el usuario elige).

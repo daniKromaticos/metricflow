@@ -11,9 +11,9 @@ type Paso = { kpi: Kpi; valor: number | null };
 const valorDe = (kpi: Kpi): number | null => (kpi.sinDato ? null : kpi.valor);
 
 /**
- * Embudo de ecommerce (solo agencia): vistas de producto, carrito, checkout y compras, con el
+ * Embudo de ecommerce: vistas de producto, carrito, checkout y compras, con el
  * porcentaje de paso entre etapas (cálculo de presentación sobre los valores que llegan).
- * Un paso en 0 es la señal de que falta configurar el evento en GA4. Los KPIs ausentes no se pintan.
+ * Un paso en 0 es la señal de que falta configurar el evento en GA4. Los pasos y KPIs ausentes (el servidor los quita) no se pintan.
  */
 export function EmbudoEcommerce({ kpis, moneda }: { kpis: KpisTrafico; moneda?: string }) {
   const pasos: Paso[] = [

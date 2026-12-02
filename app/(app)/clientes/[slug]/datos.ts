@@ -5,7 +5,7 @@ import { cache } from "react";
 import { leerSeleccion } from "@/components/tablero/periodo";
 import type { SeccionTablero, SeleccionPeriodo, TableroCliente } from "@/lib/contracts";
 import { PresetPeriodo } from "@/lib/contracts";
-import { esAgencia, puedeVerSeccion } from "@/lib/auth/autorizacion";
+import { esAgencia, puedeVerSeccion, puedeVerSeccionConectada } from "@/lib/auth/autorizacion";
 import { requireUser } from "@/lib/dal";
 import { obtenerTableroCliente } from "@/lib/tablero";
 
@@ -42,8 +42,10 @@ export async function cargarSeleccion(searchParams: ParametrosBusqueda): Promise
 /**
  * Datos de una página de sección. Distingue:
  * - sin permiso: 404 (no se revela ni que existe; no se invita a conectar nada). Un cliente
- *   que entra a una sección distinta del Resumen recibe 404;
- * - con permiso pero fuente sin conectar: el tablero llega con esa sección en null.
+ *   que entra a una sección fuera de SECCIONES_CLIENTE recibe 404;
+ * - cliente en una sección permitida pero con su fuente sin conectar: también 404 (al
+ *   cliente solo se le muestran secciones con datos);
+ * - agencia con la fuente sin conectar: el tablero llega con esa sección en null.
  */
 export async function cargarSeccion(
   params: Promise<{ slug: string }>,
@@ -55,5 +57,12 @@ export async function cargarSeccion(
   if (!puedeVerSeccion(usuario, seccion)) notFound();
   const tablero = await tableroDe(slug, seleccion);
   if (!tablero) notFound();
+  if (!puedeVerSeccionConectada(usuario, seccion, seccionConectada(tablero, seccion))) notFound();
   return { tablero, puedeConectar: esAgencia(usuario) };
+}
+
+/** ¿La sección tiene datos en el tablero (fuente conectada)? El Resumen siempre. */
+function seccionConectada(tablero: TableroCliente, seccion: SeccionTablero): boolean {
+  if (seccion === "resumen" || seccion === "reportes") return true;
+  return tablero[seccion] != null;
 }

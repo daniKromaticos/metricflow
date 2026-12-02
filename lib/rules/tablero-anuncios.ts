@@ -4,7 +4,7 @@ import type {
   MetaAdsFilaDiaria,
   MetaAdsSnapshot,
   PeriodoComparado,
-  TableroCliente,
+  SeccionAnunciosCompleta,
   TotalesCampanas,
 } from "@/lib/contracts";
 import {
@@ -20,7 +20,8 @@ import {
 import { enRango } from "./periodos";
 import { resultadoDeIndicador } from "./resultados-meta";
 
-export type SeccionAnunciosCalculada = NonNullable<TableroCliente["anuncios"]>;
+/** Anuncios completo (todos los KPIs, evolución y campañas): lo que calcula construirAnuncios. */
+export type SeccionAnunciosCalculada = SeccionAnunciosCompleta;
 
 export function filasMetaEnRango(meta: MetaAdsSnapshot, desde: string, hasta: string) {
   return meta.filas.filter((f) => enRango(f.fecha, desde, hasta));

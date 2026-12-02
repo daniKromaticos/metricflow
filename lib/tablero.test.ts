@@ -5,6 +5,7 @@ import {
 } from "@/components/tablero/__fixtures__/anuncios-ejemplo";
 import {
   type GrupoResumen,
+  type Kpi,
   type KpiResumen,
   SECCIONES_TABLERO,
   type SeccionTablero,
@@ -135,11 +136,11 @@ describe("recortarTablero", () => {
     expect(recortarTablero(tablero, admin)).toBe(tablero);
   }, 20_000);
 
-  it("un cliente solo recibe el Resumen, aunque tenga otras secciones guardadas", async () => {
+  it("un cliente solo recibe el Resumen y Tráfico web, aunque tenga otras secciones guardadas", async () => {
     const recortado = recortarTablero(await demo(), cliente(["resumen", "trafico", "anuncios"]));
     expect(recortado.resumen).not.toBeNull();
     expect(recortado.seo).toBeNull();
-    expect(recortado.trafico).toBeNull();
+    expect(recortado.trafico).not.toBeNull();
     expect(recortado.tendencias).toBeNull();
     expect(recortado.geo).toBeNull();
     expect(recortado.anuncios).toBeNull();
@@ -151,10 +152,110 @@ describe("recortarTablero", () => {
     expect(TableroCliente.safeParse(recortado).success).toBe(true);
   }, 20_000);
 
-  it("un cliente con Anuncios guardado no recibe la sección (ni sus presupuestos)", () => {
-    const recortado = recortarTablero(tableroConAnuncios, cliente(["resumen", "anuncios"]));
-    expect(recortado.anuncios).toBeNull();
-    expect(JSON.stringify(recortado)).not.toContain(String(anunciosEjemplo.campanas[0]!.campanaId));
+  describe("Tráfico web del cliente: sin métricas internas", () => {
+    const kpiDe = (valor: number, extra: Partial<Kpi> = {}): Kpi => ({
+      etiqueta: "k",
+      valor,
+      anterior: null,
+      variacion: null,
+      formato: "entero",
+      mejorSiBaja: false,
+      ...extra,
+    });
+
+    it("quita tiempo de interacción, ingresos, favoritos, tasa de conversión, vistas de producto y tiempo medio por página", async () => {
+      const t = await demo();
+      const recortado = recortarTablero(t, cliente(["resumen"])).trafico!;
+      const claves = Object.keys(recortado.kpis);
+      for (const interna of [
+        "tiempoInteraccionMedio",
+        "ingresos",
+        "agregadosFavoritos",
+        "tasaConversion",
+        "vistasProducto",
+      ]) {
+        expect(claves).not.toContain(interna);
+      }
+      expect(claves).toEqual(
+        expect.arrayContaining([
+          "usuarios",
+          "sesiones",
+          "usuariosNuevos",
+          "sesionesOrganicas",
+          "conversiones",
+        ]),
+      );
+      expect(recortado.evolucion.map((s) => s.clave)).not.toContain("ingresos");
+      expect(recortado.evolucion.length).toBeGreaterThan(0);
+      for (const pagina of recortado.paginas) expect(pagina).not.toHaveProperty("tiempoMedioSeg");
+      expect(recortado.paginas.length).toBe(t.trafico!.paginas.length);
+      // Ni rastro de los valores quitados en lo que llega al navegador.
+      expect(JSON.stringify(recortado)).not.toContain("Tiempo de interacción");
+      expect(JSON.stringify(recortado)).not.toContain("Tasa de conversión");
+      expect(TableroCliente.safeParse(recortarTablero(t, cliente(["resumen"]))).success).toBe(true);
+    }, 20_000);
+
+    it("conserva los pasos del embudo con dato y quita los que valen 0 o no tienen dato", async () => {
+      const t = await demo();
+      const conCeros: TableroCliente = {
+        ...t,
+        trafico: {
+          ...t.trafico!,
+          kpis: {
+            ...t.trafico!.kpis,
+            agregadosCarrito: kpiDe(40),
+            iniciosCheckout: kpiDe(0),
+            compras: kpiDe(0, { sinDato: true }),
+          },
+        },
+      };
+      const kpis = recortarTablero(conCeros, cliente(["resumen"])).trafico!.kpis;
+      expect(kpis.agregadosCarrito?.valor).toBe(40);
+      expect(kpis).not.toHaveProperty("iniciosCheckout");
+      expect(kpis).not.toHaveProperty("compras");
+    }, 20_000);
+
+    it("la agencia conserva todo el Tráfico web", async () => {
+      const t = await demo();
+      const admin: Usuario = {
+        id: "u1",
+        email: "ana@agencia.com",
+        rol: "admin",
+        clienteId: null,
+        secciones: [...SECCIONES_TABLERO],
+      };
+      const trafico = recortarTablero(t, admin).trafico!;
+      expect(trafico.kpis.ingresos).toBeDefined();
+      expect(trafico.kpis.tiempoInteraccionMedio).toBeDefined();
+      expect(trafico.paginas.every((p) => p.tiempoMedioSeg !== undefined)).toBe(true);
+    }, 20_000);
+  });
+
+  it("un cliente solo recibe alcance, impresiones y clics en enlaces de Anuncios", () => {
+    const recortado = recortarTablero(tableroConAnuncios, cliente(["resumen"]));
+    const anuncios = recortado.anuncios!;
+    expect(Object.keys(anuncios.kpis).sort()).toEqual(["alcance", "clicsEnlace", "impresiones"]);
+    expect(anuncios.kpis.alcance).toEqual(anunciosEjemplo.kpis.alcance);
+    expect(anuncios.evolucion).toBeUndefined();
+    expect(anuncios.campanas).toBeUndefined();
+    expect(anuncios.totalesCampanas).toBeUndefined();
+    // Ni campañas, ni presupuestos, ni gasto en lo que llega al navegador.
+    const json = JSON.stringify(recortado.anuncios);
+    expect(json).not.toContain(String(anunciosEjemplo.campanas[0]!.campanaId));
+    expect(json).not.toContain(anunciosEjemplo.kpis.gasto.etiqueta);
+    expect(json).not.toContain(anunciosEjemplo.kpis.roas.etiqueta);
+    expect(TableroCliente.safeParse(recortado).success).toBe(true);
+  });
+
+  it("la agencia conserva Anuncios completo", () => {
+    const admin: Usuario = {
+      id: "u1",
+      email: "ana@agencia.com",
+      rol: "admin",
+      clienteId: null,
+      secciones: [...SECCIONES_TABLERO],
+    };
+    expect(recortarTablero(tableroConAnuncios, admin).anuncios).toBe(tableroConAnuncios.anuncios);
   });
 
   describe("Resumen del cliente: sin ceros, sin datos vacíos y sin evolución", () => {

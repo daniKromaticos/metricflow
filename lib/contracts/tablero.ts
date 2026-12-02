@@ -225,43 +225,100 @@ export const SeccionSeo = z.object({
 
 // ---------- 3. Tráfico web (GA4) ----------
 
-export const SeccionTrafico = z.object({
+/** Granularidad de una serie del periodo: por día (periodos ≤ 92 días) o por mes. */
+export const GranularidadSerie = z.enum(["dia", "mes"]);
+export type GranularidadSerie = z.infer<typeof GranularidadSerie>;
+
+/** Días máximos de un periodo que se pinta por día; más largo se agrupa por mes. */
+export const MAX_DIAS_SERIE_DIARIA = 92;
+
+/** Punto de una serie del periodo: `x` es "YYYY-MM-DD" (día) o "YYYY-MM" (mes). */
+export const PuntoSerie = z.object({ x: z.string().min(7), valor: z.number().finite() });
+export type PuntoSerie = z.infer<typeof PuntoSerie>;
+
+/**
+ * Serie de evolución DENTRO del periodo elegido en el filtro global (no los 12 meses fijos).
+ * Por día si el periodo dura ≤ MAX_DIAS_SERIE_DIARIA días; si no, por mes (meses del periodo).
+ * `parcial`: `x` del punto incompleto (mes cortado por el final del periodo), si lo hay.
+ * Los días o meses sin cobertura del histórico se omiten (no se pinta 0).
+ */
+export const SeriePeriodo = z.object({
+  clave: z.string().min(1),
+  etiqueta: z.string().min(1),
+  formato: FormatoValor,
+  granularidad: GranularidadSerie,
+  puntos: z.array(PuntoSerie).max(MAX_DIAS_SERIE_DIARIA),
+  parcial: z.string().optional(),
+});
+export type SeriePeriodo = z.infer<typeof SeriePeriodo>;
+
+const KpisTraficoCompletos = z.object({
+  usuarios: Kpi,
+  sesiones: Kpi,
+  usuariosNuevos: Kpi,
+  sesionesOrganicas: Kpi,
+  /** Tiempo medio de interacción por sesión, en segundos. */
+  tiempoInteraccionMedio: Kpi,
+  conversiones: Kpi,
+  ingresos: Kpi,
+  /** Embudo de ecommerce (eventos de GA4). tasaConversion = compras / sesiones (0..1). */
+  vistasProducto: Kpi,
+  agregadosCarrito: Kpi,
+  agregadosFavoritos: Kpi,
+  iniciosCheckout: Kpi,
+  compras: Kpi,
+  tasaConversion: Kpi,
+});
+
+const canalesTrafico = z.array(
+  z.object({ canal: z.string(), sesiones: noNegativo, proporcion: z.number().min(0).max(1) }),
+);
+
+const paginaTrafico = z.object({
+  ruta: z.string(),
+  titulo: z.string(),
+  vistas: noNegativo,
+  usuarios: noNegativo,
+  tiempoMedioSeg: noNegativo,
+});
+
+/**
+ * Tráfico web COMPLETO, tal como lo calcula lib/rules (construirTrafico). Es lo que ve la
+ * agencia y lo que consumen el Resumen y las métricas.
+ */
+export const SeccionTraficoCompleta = z.object({
   /** Moneda de la propiedad (ISO 4217) para los Kpi con formato "moneda". */
   moneda: z.string().regex(/^[A-Z]{3}$/),
-  kpis: z.object({
-    usuarios: Kpi,
-    sesiones: Kpi,
-    usuariosNuevos: Kpi,
-    sesionesOrganicas: Kpi,
-    /** Tiempo medio de interacción por sesión, en segundos. */
-    tiempoInteraccionMedio: Kpi,
-    conversiones: Kpi,
-    ingresos: Kpi,
-    /** Embudo de ecommerce (eventos de GA4). tasaConversion = compras / sesiones (0..1). */
-    vistasProducto: Kpi,
-    agregadosCarrito: Kpi,
-    agregadosFavoritos: Kpi,
-    iniciosCheckout: Kpi,
-    compras: Kpi,
-    tasaConversion: Kpi,
-  }),
-  evolucion: z.array(SerieMensual),
-  canales: z.array(
-    z.object({ canal: z.string(), sesiones: noNegativo, proporcion: z.number().min(0).max(1) }),
-  ),
+  kpis: KpisTraficoCompletos,
+  /** Series del periodo elegido: sesiones, sesiones orgánicas, conversiones e ingresos. */
+  evolucion: z.array(SeriePeriodo),
+  canales: canalesTrafico,
   /** Top 20 por vistas. */
-  paginas: z
-    .array(
-      z.object({
-        ruta: z.string(),
-        titulo: z.string(),
-        vistas: noNegativo,
-        usuarios: noNegativo,
-        tiempoMedioSeg: noNegativo,
-      }),
-    )
-    .max(20),
+  paginas: z.array(paginaTrafico).max(20),
 });
+export type SeccionTraficoCompleta = z.infer<typeof SeccionTraficoCompleta>;
+
+/**
+ * Tráfico web tal como llega a la UI. Para el rol cliente, lib/tablero.ts (recortarTablero)
+ * QUITA las métricas internas (DECISIONES 2026-12-02): tiempo de interacción, ingresos
+ * (KPI y serie), favoritos, tasa de conversión, vistas de producto y el tiempo medio por
+ * página; y los pasos del embudo (carrito, checkout, compras) sin dato o en 0. Por eso esos
+ * campos son opcionales aquí: ausente = no se pinta.
+ */
+export const SeccionTrafico = SeccionTraficoCompleta.extend({
+  kpis: KpisTraficoCompletos.partial({
+    tiempoInteraccionMedio: true,
+    ingresos: true,
+    vistasProducto: true,
+    agregadosCarrito: true,
+    agregadosFavoritos: true,
+    iniciosCheckout: true,
+    compras: true,
+    tasaConversion: true,
+  }),
+  paginas: z.array(paginaTrafico.partial({ tiempoMedioSeg: true })).max(20),
+});
+export type SeccionTrafico = z.infer<typeof SeccionTrafico>;
 
 // ---------- 4. Tendencias (Google Trends) ----------
 
@@ -353,23 +410,29 @@ export const SeccionGeo = z.object({
  * roas = valorCompras / gasto · costePorCompra = gasto / compras.
  * Con divisor 0 el ratio vale 0 y su variación es null.
  */
-export const SeccionAnuncios = z.object({
+const KpisAnunciosCompletos = z.object({
+  gasto: Kpi,
+  impresiones: Kpi,
+  /** Alcance exacto del periodo si Meta lo dio; si no, estimado (ver lib/rules). */
+  alcance: Kpi,
+  clicsEnlace: Kpi,
+  ctr: Kpi,
+  cpc: Kpi,
+  cpm: Kpi,
+  compras: Kpi,
+  valorCompras: Kpi,
+  roas: Kpi,
+  costePorCompra: Kpi,
+});
+
+/**
+ * Anuncios COMPLETO, tal como lo calcula lib/rules (construirAnuncios). Es lo que ve la
+ * agencia y lo que consumen el Resumen y las métricas.
+ */
+export const SeccionAnunciosCompleta = z.object({
   /** Moneda de la cuenta publicitaria (ISO 4217) para los Kpi con formato "moneda". */
   moneda: z.string().regex(/^[A-Z]{3}$/),
-  kpis: z.object({
-    gasto: Kpi,
-    impresiones: Kpi,
-    /** Alcance exacto del periodo si Meta lo dio; si no, estimado (ver lib/rules). */
-    alcance: Kpi,
-    clicsEnlace: Kpi,
-    ctr: Kpi,
-    cpc: Kpi,
-    cpm: Kpi,
-    compras: Kpi,
-    valorCompras: Kpi,
-    roas: Kpi,
-    costePorCompra: Kpi,
-  }),
+  kpis: KpisAnunciosCompletos,
   /** Gasto, compras, valor de compras y ROAS por mes. */
   evolucion: z.array(SerieMensual),
   /**
@@ -385,6 +448,28 @@ export const SeccionAnuncios = z.object({
    * presupuesto = null en todas las campañas y la UI oculta la columna. Ausente = true.
    */
   presupuestoVisible: z.boolean().optional(),
+});
+export type SeccionAnunciosCompleta = z.infer<typeof SeccionAnunciosCompleta>;
+
+/**
+ * Anuncios tal como llega a la UI. Para el rol cliente, lib/tablero.ts (recortarTablero) deja
+ * SOLO alcance, impresiones y clics en enlaces (DECISIONES 2026-12-02): sin gasto, ratios ni
+ * compras, sin evolución y sin tabla de campañas. Por eso el resto es opcional aquí:
+ * ausente = no se pinta.
+ */
+export const SeccionAnuncios = SeccionAnunciosCompleta.extend({
+  kpis: KpisAnunciosCompletos.partial({
+    gasto: true,
+    ctr: true,
+    cpc: true,
+    cpm: true,
+    compras: true,
+    valorCompras: true,
+    roas: true,
+    costePorCompra: true,
+  }),
+  evolucion: SeccionAnunciosCompleta.shape.evolucion.optional(),
+  campanas: SeccionAnunciosCompleta.shape.campanas.optional(),
 });
 export type SeccionAnuncios = z.infer<typeof SeccionAnuncios>;
 

@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CabeceraTablero, CabeceraTableroCargando } from "@/components/tablero/cabecera-tablero";
 import { SECCIONES_TABLERO } from "@/lib/contracts";
-import { esAgencia, puedeVerSeccion } from "@/lib/auth/autorizacion";
+import { esAgencia, puedeVerSeccionConectada } from "@/lib/auth/autorizacion";
 import { requireUser } from "@/lib/dal";
 import { obtenerCabeceraCliente } from "@/lib/tablero";
 import { tourPendiente } from "@/lib/tour/tour";
@@ -34,7 +34,13 @@ async function Cabecera({ params }: { params: Promise<{ slug: string }> }) {
       cliente={cabecera.cliente}
       esDemo={cabecera.esDemo}
       momento={cabecera.momento}
-      secciones={SECCIONES_TABLERO.filter((s) => puedeVerSeccion(usuario, s))}
+      secciones={SECCIONES_TABLERO.filter((s) =>
+        puedeVerSeccionConectada(
+          usuario,
+          s,
+          s === "trafico" || s === "anuncios" ? cabecera.conectadas[s] : true,
+        ),
+      )}
       esAgencia={esAgencia(usuario)}
       esCliente={!esAgencia(usuario)}
       tourPendiente={pendiente}

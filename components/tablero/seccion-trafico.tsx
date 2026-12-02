@@ -10,7 +10,7 @@ import type { TableroCliente } from "@/lib/contracts";
 import { Barras } from "./barras";
 import { formatearDuracion, formatearEntero, formatearPorcentaje } from "./formato";
 import { EmbudoEcommerce } from "./embudo-ecommerce";
-import { GraficosEvolucion } from "./graficos-evolucion";
+import { GraficosEvolucionPeriodo } from "./graficos-evolucion";
 import { EncabezadoSeccion, Panel, SeccionSinConectar, SinDatos } from "./seccion";
 import { RejillaKpis } from "./tarjeta-kpi";
 
@@ -33,12 +33,13 @@ export function SeccionTrafico({
       />
     );
   const k = trafico.kpis;
+  const conTiempoMedio = trafico.paginas.some((p) => p.tiempoMedioSeg !== undefined);
   return (
     <section aria-labelledby="titulo-trafico" className="flex flex-col gap-6">
       <EncabezadoSeccion
         id="titulo-trafico"
         titulo="Tráfico web"
-        descripcion="Visitas, interacción y resultados del sitio según Google Analytics."
+        descripcion="Visitas e interacción del sitio según Google Analytics."
         fuentes={[{ nombre: "Google Analytics", actualizacion: actualizacion.ga4 }]}
       />
       <RejillaKpis
@@ -52,14 +53,10 @@ export function SeccionTrafico({
           k.tiempoInteraccionMedio,
           k.conversiones,
           k.ingresos,
-        ]}
+        ].filter((kpi): kpi is NonNullable<typeof kpi> => kpi !== undefined)}
       />
       <EmbudoEcommerce kpis={k} moneda={trafico.moneda} />
-      <GraficosEvolucion
-        series={trafico.evolucion}
-        mesParcial={periodo.mesParcial}
-        moneda={trafico.moneda}
-      />
+      <GraficosEvolucionPeriodo series={trafico.evolucion} moneda={trafico.moneda} />
 
       <div className="grid gap-4 lg:grid-cols-5">
         <Panel
@@ -103,7 +100,9 @@ export function SeccionTrafico({
                   <TableHead>Página</TableHead>
                   <TableHead className="text-right">Vistas</TableHead>
                   <TableHead className="text-right">Usuarios</TableHead>
-                  <TableHead className="text-right">Tiempo medio</TableHead>
+                  {conTiempoMedio ? (
+                    <TableHead className="text-right">Tiempo medio</TableHead>
+                  ) : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -123,9 +122,11 @@ export function SeccionTrafico({
                     <TableCell className="text-right tabular-nums">
                       {formatearEntero(p.usuarios)}
                     </TableCell>
-                    <TableCell className="text-right tabular-nums whitespace-nowrap">
-                      {formatearDuracion(p.tiempoMedioSeg)}
-                    </TableCell>
+                    {conTiempoMedio ? (
+                      <TableCell className="text-right tabular-nums whitespace-nowrap">
+                        {p.tiempoMedioSeg === undefined ? "—" : formatearDuracion(p.tiempoMedioSeg)}
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 ))}
               </TableBody>

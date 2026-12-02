@@ -227,4 +227,86 @@ describe("indicadores de ecommerce", () => {
     expect(sinVistas).not.toContain("Tasa de conversión");
     expect(sinVistas).toContain("GA4 no está recibiendo este evento");
   });
+
+  describe("Tráfico recortado para el cliente", () => {
+    const base = tableroEjemplo.trafico!;
+    const {
+      tiempoInteraccionMedio: _a,
+      ingresos: _b,
+      agregadosFavoritos: _c,
+      tasaConversion: _d,
+      vistasProducto: _e,
+      ...kpisCliente
+    } = base.kpis;
+    void [_a, _b, _c, _d, _e];
+    const recortado = {
+      ...tableroEjemplo,
+      trafico: {
+        ...base,
+        kpis: kpisCliente,
+        evolucion: base.evolucion.filter((s) => s.clave !== "ingresos"),
+        paginas: base.paginas.map(({ tiempoMedioSeg: _t, ...p }) => {
+          void _t;
+          return p;
+        }),
+      },
+    } as TableroCliente;
+
+    it("no pinta las métricas internas ni la columna Tiempo medio", () => {
+      const salida = html(<SeccionTrafico tablero={recortado} puedeConectar={false} />);
+      for (const prohibido of [
+        "Tiempo de interacción",
+        "Ingresos",
+        "Agregados a favoritos",
+        "Tasa de conversión",
+        "Vistas de producto",
+        "Tiempo medio",
+        "resultados",
+      ]) {
+        expect(salida).not.toContain(prohibido);
+      }
+      expect(salida).toContain("Sesiones");
+      expect(salida).toContain("Páginas más visitadas");
+    });
+
+    it("con el tráfico completo de la agencia sí aparecen", () => {
+      const salida = html(<SeccionTrafico tablero={tableroEjemplo} />);
+      for (const etiqueta of [
+        "Tiempo de interacción",
+        "Ingresos",
+        "Agregados a favoritos",
+        "Tasa de conversión",
+        "Vistas de producto",
+        "Tiempo medio",
+      ]) {
+        expect(salida).toContain(etiqueta);
+      }
+    });
+  });
+
+  it("las gráficas de Tráfico reflejan la granularidad del periodo", () => {
+    const base = tableroEjemplo.trafico!;
+    const diaria = {
+      ...tableroEjemplo,
+      trafico: {
+        ...base,
+        evolucion: [
+          {
+            clave: "sesiones",
+            etiqueta: "Sesiones",
+            formato: "entero" as const,
+            granularidad: "dia" as const,
+            puntos: [
+              { x: "2026-11-01", valor: 10 },
+              { x: "2026-11-02", valor: 14 },
+            ],
+          },
+        ],
+      },
+    };
+    const salida = html(<SeccionTrafico tablero={diaria} />);
+    expect(salida).not.toContain("Últimos 12 meses");
+    expect(salida).toContain("Por día");
+    expect(html(<SeccionTrafico tablero={tableroEjemplo} />)).toContain("Por mes");
+  });
 });

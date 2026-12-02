@@ -2,6 +2,7 @@ import type {
   CampanaAnuncios,
   Kpi,
   ResultadoCampana,
+  SeccionAnunciosCompleta,
   SerieMensual,
   TableroCliente,
 } from "@/lib/contracts";
@@ -80,7 +81,7 @@ function campana(
   };
 }
 
-export const anunciosEjemplo: NonNullable<TableroCliente["anuncios"]> = {
+export const anunciosEjemplo: SeccionAnunciosCompleta = {
   moneda: "ARS",
   kpis: {
     gasto: kpi("Gasto", 1_250_000, 1_080_000, "moneda", true),

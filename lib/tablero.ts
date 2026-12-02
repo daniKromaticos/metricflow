@@ -4,10 +4,12 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { clientLogos, clients, dataSources, ga4Totales, metaAdsAlcance } from "@/db/schema";
 import {
-  type KpiResumen,
+  type Kpi,
   PRESET_POR_DEFECTO,
   type PresetPeriodo,
+  type SeccionAnuncios,
   type SeccionResumen,
+  type SeccionTrafico,
   type SeleccionPeriodo,
   type TableroCliente,
 } from "@/lib/contracts";
@@ -97,10 +99,13 @@ export async function obtenerTableroCliente(
 
 /**
  * Lo que puede ver este usuario del tablero. Para el equipo de la agencia, todo. Para un
- * cliente, SOLO el Resumen (SECCIONES_CLIENTE; ya no hay permisos por sección) y, dentro de
- * él, solo lo que tiene valor: fuera los KPIs sin dato o con valor 0, los grupos sin conectar
- * o vacíos y la evolución mensual. El resto de secciones sale null, así que esos datos NUNCA
- * llegan a la UI ni al navegador. Pura: se prueba sin BD.
+ * cliente, SOLO SECCIONES_CLIENTE (ya no hay permisos por sección):
+ * - Resumen: solo lo que tiene valor: fuera los KPIs sin dato o con valor 0, los grupos sin
+ *   conectar o vacíos y la evolución mensual.
+ * - Tráfico web: versión simplificada (`traficoParaCliente`).
+ * - Anuncios: solo alcance, impresiones y clics en enlaces (`anunciosParaCliente`).
+ * El resto de secciones sale null, así que esos datos NUNCA llegan a la UI ni al navegador.
+ * Pura: se prueba sin BD.
  */
 export function recortarTablero(tablero: TableroCliente, usuario: Usuario): TableroCliente {
   if (esAgencia(usuario)) return tablero;
@@ -109,8 +114,8 @@ export function recortarTablero(tablero: TableroCliente, usuario: Usuario): Tabl
     ...tablero,
     resumen: tablero.resumen ? resumenParaCliente(tablero.resumen) : null,
     seo: null,
-    trafico: null,
-    anuncios: null,
+    trafico: tablero.trafico ? traficoParaCliente(tablero.trafico) : null,
+    anuncios: tablero.anuncios ? anunciosParaCliente(tablero.anuncios) : null,
     tendencias: null,
     geo: null,
     actualizacion: {
@@ -125,7 +130,7 @@ export function recortarTablero(tablero: TableroCliente, usuario: Usuario): Tabl
 }
 
 /** Un KPI se le muestra al cliente solo si tiene dato y no vale 0 (DECISIONES 2026-11-30). */
-export function kpiVisibleParaCliente(kpi: KpiResumen): boolean {
+export function kpiVisibleParaCliente(kpi: Pick<Kpi, "sinDato" | "valor">): boolean {
   return kpi.sinDato !== true && kpi.valor !== 0;
 }
 
@@ -136,6 +141,58 @@ function resumenParaCliente(resumen: SeccionResumen): SeccionResumen {
       .map((g) => ({ ...g, kpis: g.kpis.filter(kpiVisibleParaCliente) }))
       .filter((g) => g.kpis.length > 0),
     evolucion: [],
+  };
+}
+
+/** Series del Tráfico web que el cliente no ve. */
+const SERIES_TRAFICO_INTERNAS: ReadonlySet<string> = new Set(["ingresos"]);
+
+/**
+ * Tráfico web para el rol cliente (DECISIONES 2026-12-02): una vista limpia sin métricas
+ * internas que confunden o alarman. Fuera: tiempo de interacción, ingresos (KPI y serie),
+ * favoritos, tasa de conversión, vistas de producto y el tiempo medio por página. Los pasos
+ * del embudo (carrito, checkout, compras) solo se conservan si tienen dato y no valen 0 (un 0
+ * es una señal interna: falta configurar el evento en GA4).
+ */
+export function traficoParaCliente(trafico: SeccionTrafico): SeccionTrafico {
+  const k = trafico.kpis;
+  const kpis: SeccionTrafico["kpis"] = {
+    usuarios: k.usuarios,
+    sesiones: k.sesiones,
+    usuariosNuevos: k.usuariosNuevos,
+    sesionesOrganicas: k.sesionesOrganicas,
+    conversiones: k.conversiones,
+  };
+  // Pasos del embudo: solo con dato y distintos de 0.
+  for (const clave of ["agregadosCarrito", "iniciosCheckout", "compras"] as const) {
+    const kpi = k[clave];
+    if (kpi && kpiVisibleParaCliente(kpi)) kpis[clave] = kpi;
+  }
+  return {
+    ...trafico,
+    kpis,
+    evolucion: trafico.evolucion.filter((s) => !SERIES_TRAFICO_INTERNAS.has(s.clave)),
+    paginas: trafico.paginas.map((p) => ({
+      ruta: p.ruta,
+      titulo: p.titulo,
+      vistas: p.vistas,
+      usuarios: p.usuarios,
+    })),
+  };
+}
+
+/**
+ * Anuncios para el rol cliente (DECISIONES 2026-12-02): SOLO alcance, impresiones y clics en
+ * enlaces, con lista blanca explícita. Fuera gasto, CTR, CPC, CPM, compras, valor, ROAS y
+ * coste por compra, la evolución (gasto/compras/ROAS) y la tabla de campañas (presupuestos,
+ * gasto por campaña).
+ */
+export function anunciosParaCliente(anuncios: SeccionAnuncios): SeccionAnuncios {
+  const k = anuncios.kpis;
+  return {
+    moneda: anuncios.moneda,
+    kpis: { alcance: k.alcance, impresiones: k.impresiones, clicsEnlace: k.clicsEnlace },
+    presupuestoVisible: false,
   };
 }
 
@@ -258,6 +315,9 @@ export function momentoDelTablero(sincronizaciones: (string | undefined)[], ahor
  * la demo): la UI lo pasa a resolverPeriodo/limitesDelPeriodo (lib/rules/periodos, puras) y
  * obtiene exactamente el mismo periodo y límites que el servidor.
  * requireUser + puedeVerCliente: otro workspace o archivado → null (la página responde 404).
+ * `conectadas`: secciones con su fuente activa y sincronizada (la demo las tiene todas); el
+ * layout las usa para mostrarle a un cliente solo las pestañas con datos. Es una aproximación
+ * ligera: la página de cada sección vuelve a comprobarlo con el tablero (cargarSeccion).
  *
  * Limitación conocida (rara): lee syncedAt directo, sin la validación Zod de las lecturas ni su
  * transacción. Si un snapshot guardado no cumple el contrato (la lectura lo descarta) o una sync
@@ -267,6 +327,7 @@ export async function obtenerCabeceraCliente(slug: string): Promise<{
   cliente: { nombre: string; slug: string; logoVersion: string | null };
   esDemo: boolean;
   momento: string;
+  conectadas: { trafico: boolean; anuncios: boolean };
 } | null> {
   const usuario = await requireUser();
   const [cliente] = await db()
@@ -317,6 +378,11 @@ export async function obtenerCabeceraCliente(slug: string): Promise<{
     },
     esDemo,
     momento: momento.toISOString(),
+    conectadas: {
+      trafico: esDemo || (activa("ga4") && ga4 !== undefined),
+      // La demo no trae Meta Ads.
+      anuncios: !esDemo && activa("meta_ads") && meta !== undefined,
+    },
   };
 }
 

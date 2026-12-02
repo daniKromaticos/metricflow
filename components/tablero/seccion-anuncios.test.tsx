@@ -27,6 +27,34 @@ function ordenFilas(contenedor: HTMLElement): string[] {
 }
 
 describe("SeccionAnuncios (render en servidor con la fixture)", () => {
+  it("vista de cliente: solo alcance, impresiones y clics, sin inversión, gráficos ni campañas", () => {
+    const k = tableroConAnuncios.anuncios!.kpis;
+    const tablero = {
+      ...tableroConAnuncios,
+      anuncios: {
+        moneda: tableroConAnuncios.anuncios!.moneda,
+        kpis: { alcance: k.alcance, impresiones: k.impresiones, clicsEnlace: k.clicsEnlace },
+        presupuestoVisible: false,
+      },
+    };
+    const salida = html(<SeccionAnuncios tablero={tablero} puedeConectar={false} />);
+    expect(salida).toContain(k.alcance.etiqueta);
+    expect(salida).toContain(k.impresiones.etiqueta);
+    expect(salida).toContain(k.clicsEnlace.etiqueta);
+    for (const oculto of [
+      "Gasto",
+      "ROAS",
+      "Coste por compra",
+      "CPM",
+      "CTR",
+      "Inversión",
+      "Evolución mensual",
+      "Campañas",
+    ]) {
+      expect(salida).not.toContain(oculto);
+    }
+  });
+
   it("con datos muestra KPI, gráficos y tabla de campañas", () => {
     const salida = html(<SeccionAnuncios tablero={tableroConAnuncios} />);
     expect(salida).toContain("ROAS");
