@@ -9,6 +9,8 @@ import type {
   FuenteMetaAds,
   MetaAdsConsulta,
   MetaAdsFilaDiaria,
+  MetaAnuncio,
+  MetaAnuncioPeriodo,
   MetaCampana,
 } from "@/lib/contracts";
 import { ErrorMetaAds } from "./meta-ads-errores";
@@ -73,7 +75,13 @@ function fuenteFalsa(
   filas: MetaAdsFilaDiaria[] | Error,
   alAcabar?: () => Promise<void>,
   zona?: string,
-  extra: { campanas?: MetaCampana[]; alcanceCampanas?: Record<string, number> } = {},
+  extra: {
+    campanas?: MetaCampana[];
+    alcanceCampanas?: Record<string, number>;
+    /** Totales por anuncio: se devuelven una vez por cada rango de rangosAlcanceCampanas. */
+    anunciosPeriodo?: Omit<MetaAnuncioPeriodo, "desde" | "hasta">[];
+    anuncios?: MetaAnuncio[];
+  } = {},
 ) {
   const consultas: MetaAdsConsulta[] = [];
   const fuente: FuenteMetaAds & { obtenerCuenta?: FuenteMetaAdsExtendida["obtenerCuenta"] } = {
@@ -101,6 +109,10 @@ function fuenteFalsa(
             alcance,
           })),
         ),
+        anunciosPorRango: (c.rangosAlcanceCampanas ?? []).flatMap((r) =>
+          (extra.anunciosPeriodo ?? []).map((a) => ({ ...a, ...r })),
+        ),
+        anuncios: extra.anuncios ?? [],
         obtenidoEn: new Date().toISOString(),
       };
       await alAcabar?.();
@@ -143,6 +155,108 @@ const TIPOS_ESPERADOS = [
     `${p}:anterior`,
   ]),
 ].sort();
+
+const anuncioPeriodo = (
+  id: string,
+  gasto: number,
+): Omit<MetaAnuncioPeriodo, "desde" | "hasta"> => ({
+  anuncioId: id,
+  anuncio: "Anuncio " + id,
+  conjunto: "Conjunto",
+  campanaId: "111",
+  gasto,
+  impresiones: 1000,
+  alcance: 800,
+  clicsEnlace: 20,
+  clics: 30,
+  compras: 2,
+  valorCompras: 99.5,
+  resultados: 2,
+  tipoResultado: "actions:purchase",
+});
+
+describe("anuncios: guardar y leer", () => {
+  const anuncios: MetaAnuncio[] = [
+    {
+      anuncioId: "9001",
+      nombre: "Anuncio 9001",
+      campanaId: "111",
+      estado: "activa",
+      miniatura: "https://scontent.xx.fbcdn.net/a.jpg?oh=1",
+      miniaturaGrande: "https://scontent.xx.fbcdn.net/a-grande.jpg?oh=2",
+      enlaces: {
+        instagram: "https://www.instagram.com/p/AbCdEfG123/",
+        facebook: "https://www.facebook.com/100000000000001_120000000000001",
+        vistaPrevia: "https://fb.me/1AbCdEfGh",
+      },
+    },
+    {
+      anuncioId: "9002",
+      nombre: "Anuncio 9002",
+      campanaId: "111",
+      estado: "en_pausa",
+      miniatura: null,
+      miniaturaGrande: null,
+      enlaces: { instagram: null, facebook: null, vistaPrevia: null },
+    },
+  ];
+  const extra = {
+    anunciosPeriodo: [anuncioPeriodo("9001", 40.25), anuncioPeriodo("9002", 10)],
+    anuncios,
+  };
+
+  it("ida y vuelta: lo guardado se lee igual en anunciosPorRango y anuncios", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente, consultas } = fuenteFalsa([fila("2026-11-25")], undefined, undefined, extra);
+    await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA });
+
+    const periodo = await baseDeDatos
+      .select()
+      .from(schema.metaAdsAnunciosPeriodo)
+      .where(eq(schema.metaAdsAnunciosPeriodo.clientId, clientId));
+    // Una fila por (anuncio, tipo '<preset>:actual'): 2 anuncios x 5 presets.
+    expect(periodo).toHaveLength(10);
+    expect(new Set(periodo.map((a) => a.tipo))).toEqual(
+      new Set(["7d", "28d", "90d", "este_mes", "mes_pasado"].map((p) => p + ":actual")),
+    );
+
+    const leido = await leerSnapshotMetaAds({ clientId, baseDeDatos });
+    const s = leido!.snapshot;
+    expect(s.anuncios).toEqual(anuncios);
+    const rangos = consultas[0]!.rangosAlcanceCampanas ?? [];
+    // Sin repetir (anuncio, rango): coincide con lo que devolvió la fuente.
+    expect(s.anunciosPorRango).toHaveLength(rangos.length * 2);
+    const r = rangos[0]!;
+    expect(s.anunciosPorRango.find((a) => a.anuncioId === "9001" && a.desde === r.desde)).toEqual({
+      ...anuncioPeriodo("9001", 40.25),
+      ...r,
+    });
+  });
+
+  it("una sincronización posterior reemplaza ambas tablas enteras", async () => {
+    const clientId = await nuevoCliente();
+    const primera = fuenteFalsa([fila("2026-11-25")], undefined, undefined, extra);
+    await sincronizarMetaAds({ clientId, fuente: primera.fuente, baseDeDatos, ahora: AHORA });
+    const segunda = fuenteFalsa([fila("2026-11-25")], undefined, undefined, {
+      anunciosPeriodo: [anuncioPeriodo("9002", 5)],
+      anuncios: [anuncios[1]!],
+    });
+    await sincronizarMetaAds({ clientId, fuente: segunda.fuente, baseDeDatos, ahora: DESPUES });
+
+    const s = (await leerSnapshotMetaAds({ clientId, baseDeDatos }))!.snapshot;
+    expect(s.anuncios.map((a) => a.anuncioId)).toEqual(["9002"]);
+    expect(new Set(s.anunciosPorRango.map((a) => a.anuncioId))).toEqual(new Set(["9002"]));
+  });
+
+  it("sin anuncios sincronizados se lee [] sin fallar", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente } = fuenteFalsa([fila("2026-11-25")]);
+    await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA });
+    const s = (await leerSnapshotMetaAds({ clientId, baseDeDatos }))!.snapshot;
+    expect(s.anunciosPorRango).toEqual([]);
+    expect(s.anuncios).toEqual([]);
+  });
+});
 
 describe("sincronizarMetaAds", () => {
   it("deduplica los rangos pedidos (este_mes = 28d el día 29) y guarda una fila por tipo", async () => {

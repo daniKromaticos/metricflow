@@ -12,7 +12,11 @@ import { formatearDuracion, formatearEntero, formatearPorcentaje } from "./forma
 import { EmbudoEcommerce } from "./embudo-ecommerce";
 import { GraficosEvolucionPeriodo } from "./graficos-evolucion";
 import { EncabezadoSeccion, Panel, SeccionSinConectar, SinDatos } from "./seccion";
-import { RejillaKpis } from "./tarjeta-kpi";
+import { DesplazarAlAncla } from "./anclas";
+import { RejillaKpis, type KpiConAncla } from "./tarjeta-kpi";
+
+const conAncla = (kpi: KpiConAncla | undefined, ...anclas: string[]) =>
+  kpi ? { ...kpi, anclas } : undefined;
 
 /** 3. Tráfico web (Google Analytics 4). */
 export function SeccionTrafico({
@@ -36,6 +40,7 @@ export function SeccionTrafico({
   const conTiempoMedio = trafico.paginas.some((p) => p.tiempoMedioSeg !== undefined);
   return (
     <section aria-labelledby="titulo-trafico" className="flex flex-col gap-6">
+      <DesplazarAlAncla />
       <EncabezadoSeccion
         id="titulo-trafico"
         titulo="Tráfico web"
@@ -45,15 +50,18 @@ export function SeccionTrafico({
       <RejillaKpis
         periodo={periodo}
         moneda={trafico.moneda}
-        kpis={[
-          k.usuarios,
-          k.sesiones,
-          k.usuariosNuevos,
-          k.sesionesOrganicas,
-          k.tiempoInteraccionMedio,
-          k.conversiones,
-          k.ingresos,
-        ].filter((kpi): kpi is NonNullable<typeof kpi> => kpi !== undefined)}
+        kpis={(
+          [
+            conAncla(k.usuarios, "usuarios"),
+            conAncla(k.sesiones, "sesiones"),
+            conAncla(k.usuariosNuevos, "usuariosNuevos"),
+            // Los usuarios orgánicos no tienen tarjeta propia: apuntan a la de sesiones orgánicas.
+            conAncla(k.sesionesOrganicas, "sesionesOrganicas", "usuariosOrganicos"),
+            k.tiempoInteraccionMedio,
+            k.conversiones,
+            conAncla(k.ingresos, "ingresos"),
+          ] as (KpiConAncla | undefined)[]
+        ).filter((kpi): kpi is KpiConAncla => kpi !== undefined)}
       />
       <EmbudoEcommerce kpis={k} moneda={trafico.moneda} />
       <GraficosEvolucionPeriodo series={trafico.evolucion} moneda={trafico.moneda} />

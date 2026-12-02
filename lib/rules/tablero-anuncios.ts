@@ -1,5 +1,6 @@
 import type {
   CampanaAnuncios,
+  FilaAnuncio,
   Kpi,
   MetaAdsFilaDiaria,
   MetaAdsSnapshot,
@@ -196,9 +197,11 @@ function construirTablaCampanas(
     return campana;
   });
   const ordenadas = filasTabla.sort(
-    porDescYTexto(
-      (c) => c.gasto,
-      (c) => c.campana,
+    activasPrimero(
+      porDescYTexto(
+        (c) => c.gasto,
+        (c) => c.campana,
+      ),
     ),
   );
   const campanas = ordenadas.slice(0, MAX_CAMPANAS);
@@ -233,6 +236,73 @@ function construirTablaCampanas(
       visitasPaginaDestino: total.visitasPaginaDestino,
     },
   };
+}
+
+const MAX_ANUNCIOS = 100;
+
+/**
+ * Tabla de anuncios del periodo actual. Solo existe para periodos predefinidos: toma las
+ * entradas de `meta.anunciosPorRango` cuyo desde/hasta coinciden EXACTAMENTE con el periodo
+ * (no hay serie diaria por anuncio, así que un rango personalizado no se puede reconstruir).
+ *
+ * `tablaAnunciosDisponible` es true si (a) alguna entrada de `anunciosPorRango` tiene el rango
+ * del periodo, o (b) el periodo es un preset (`preset` definido y no personalizado) y el
+ * snapshot pidió ese rango por campaña (`alcancePorCampana` con el mismo desde/hasta): la fuente
+ * omite los anuncios sin actividad, así que un preset sin anuncios activos da true con tabla
+ * vacía. Con un rango personalizado (`personalizado` true, aunque coincida con un rango pedido), o un snapshot que no pidió ese rango: [] y false.
+ *
+ * Solo filas con impresiones > 0 o gasto > 0; orden gasto desc y nombre; máximo 100.
+ */
+export function construirTablaAnuncios(
+  meta: MetaAdsSnapshot,
+  periodo: PeriodoComparado,
+): { tablaAnuncios: FilaAnuncio[]; tablaAnunciosDisponible: boolean } {
+  if (periodo.personalizado === true) return { tablaAnuncios: [], tablaAnunciosDisponible: false };
+  const mismoRango = (r: { desde: string; hasta: string }) =>
+    r.desde === periodo.desde && r.hasta === periodo.hasta;
+  const delRango = meta.anunciosPorRango.filter(mismoRango);
+  const esPreset = periodo.preset !== undefined;
+  const disponible = delRango.length > 0 || (esPreset && meta.alcancePorCampana.some(mismoRango));
+  if (!disponible) return { tablaAnuncios: [], tablaAnunciosDisponible: false };
+
+  const campanas = new Map(meta.campanas.map((c) => [c.campanaId, c.nombre]));
+  const info = new Map(meta.anuncios.map((x) => [x.anuncioId, x]));
+  const filas = delRango
+    .filter((a) => a.impresiones > 0 || a.gasto > 0)
+    .map((a): FilaAnuncio => {
+      const datos = info.get(a.anuncioId);
+      return {
+        anuncioId: a.anuncioId,
+        anuncio: a.anuncio,
+        conjunto: a.conjunto,
+        campanaId: a.campanaId,
+        campana: campanas.get(a.campanaId) ?? "",
+        estado: datos?.estado ?? null,
+        miniatura: datos?.miniatura ?? null,
+        miniaturaGrande: datos?.miniaturaGrande ?? null,
+        enlaces: datos?.enlaces ?? { instagram: null, facebook: null, vistaPrevia: null },
+        resultado: a.tipoResultado !== "" ? resultadoDeIndicador(a.tipoResultado) : null,
+        resultados: a.resultados,
+        costePorResultado: ratio(a.gasto, a.resultados),
+        gasto: a.gasto,
+        impresiones: a.impresiones,
+        alcance: a.alcance,
+        clicsEnlace: a.clicsEnlace,
+        ctr: ratio(a.clicsEnlace, a.impresiones),
+        compras: a.compras,
+        valorCompras: a.valorCompras,
+        roas: ratio(a.valorCompras, a.gasto),
+      };
+    })
+    .sort(
+      activasPrimero(
+        porDescYTexto(
+          (f) => f.gasto,
+          (f) => f.anuncio,
+        ),
+      ),
+    );
+  return { tablaAnuncios: filas.slice(0, MAX_ANUNCIOS), tablaAnunciosDisponible: true };
 }
 
 /**
@@ -310,5 +380,16 @@ export function construirAnuncios(
     campanas,
     totalesCampanas,
     presupuestoVisible: true,
+    ...construirTablaAnuncios(meta, periodo),
   };
+} /**
+ * Comparador: primero lo ACTIVO (estado "activa") y, dentro de cada grupo, `resto`. Lo usan las
+ * tablas de campañas y de anuncios (el corte de 100 se aplica después: una activa con poco
+ * gasto entra antes que una pausada con mucho).
+ */
+export function activasPrimero<T extends { estado?: string | null }>(
+  resto: (a: T, b: T) => number,
+): (a: T, b: T) => number {
+  const rango = (t: T) => (t.estado === "activa" ? 0 : 1);
+  return (a, b) => rango(a) - rango(b) || resto(a, b);
 }

@@ -1,8 +1,9 @@
 import type { Kpi, TableroCliente } from "@/lib/contracts";
 import { GraficosEvolucion } from "./graficos-evolucion";
-import { EncabezadoSeccion, Panel, SeccionSinConectar, SinDatos } from "./seccion";
-import { TablaCampanas } from "./tabla-campanas";
-import { RejillaKpis } from "./tarjeta-kpi";
+import { EncabezadoSeccion, SeccionSinConectar } from "./seccion";
+import { PanelCampanasAnuncios } from "./panel-campanas-anuncios";
+import { DesplazarAlAncla } from "./anclas";
+import { RejillaKpis, type KpiConAncla } from "./tarjeta-kpi";
 
 /** 6. Anuncios (Meta Ads): inversión, resultados y campañas. */
 export function SeccionAnuncios({
@@ -27,12 +28,22 @@ export function SeccionAnuncios({
   const { moneda } = anuncios;
   // Solo se pinta lo que llega: al rol cliente el servidor le manda únicamente alcance,
   // impresiones y clics en enlaces (sin inversión, evolución ni campañas).
-  const definidos = (kpis: (Kpi | undefined)[]) => kpis.filter((x): x is Kpi => x !== undefined);
+  const definidos = (kpis: (KpiConAncla | undefined)[]) =>
+    kpis.filter((x): x is KpiConAncla => x !== undefined);
+  const ancla = (kpi: Kpi, clave: string): KpiConAncla => ({ ...kpi, anclas: [clave] });
   const inversion = definidos([k.gasto, k.compras, k.valorCompras, k.roas, k.costePorCompra]);
-  const entrega = definidos([k.alcance, k.impresiones, k.clicsEnlace, k.ctr, k.cpc, k.cpm]);
+  const entrega = definidos([
+    ancla(k.alcance, "alcance"),
+    ancla(k.impresiones, "impresiones"),
+    ancla(k.clicsEnlace, "clicsEnlace"),
+    k.ctr,
+    k.cpc,
+    k.cpm,
+  ]);
   const completa = inversion.length > 0;
   return (
     <section aria-labelledby="titulo-anuncios" className="flex flex-col gap-6">
+      <DesplazarAlAncla />
       <EncabezadoSeccion
         id="titulo-anuncios"
         titulo="Anuncios"
@@ -65,19 +76,15 @@ export function SeccionAnuncios({
         />
       ) : null}
 
-      {anuncios.campanas ? (
-        <Panel titulo="Campañas" descripcion="Ordenadas por gasto en el periodo">
-          {anuncios.campanas.length === 0 ? (
-            <SinDatos texto="Ninguna campaña tuvo actividad en este periodo." />
-          ) : (
-            <TablaCampanas
-              campanas={anuncios.campanas}
-              totales={anuncios.totalesCampanas}
-              moneda={moneda}
-              presupuestoVisible={anuncios.presupuestoVisible === true}
-            />
-          )}
-        </Panel>
+      {anuncios.campanas || anuncios.tablaAnuncios ? (
+        <PanelCampanasAnuncios
+          campanas={anuncios.campanas}
+          totales={anuncios.totalesCampanas}
+          tablaAnuncios={anuncios.tablaAnuncios}
+          tablaAnunciosDisponible={anuncios.tablaAnunciosDisponible}
+          moneda={moneda}
+          presupuestoVisible={anuncios.presupuestoVisible === true}
+        />
       ) : null}
     </section>
   );

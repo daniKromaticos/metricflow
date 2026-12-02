@@ -221,3 +221,108 @@ export const alcancePorCampanaPagina2 = {
   ],
   paging: { cursors: { before: "r3", after: "r4" } },
 };
+
+// --- Anuncios (level=ad y /ads), anonimizados ---
+
+const MINIATURA =
+  "https://scontent-mad1-1.xx.fbcdn.net/v/t45.1600-4/000000000_000000000000_n.jpg?stp=c0.5000x0.5000f&_nc_cat=100&oh=00_AfFAKE&oe=69000000";
+
+export const anunciosInsights = {
+  data: [
+    {
+      ad_id: "120300000000001",
+      ad_name: "Video | Oferta",
+      adset_name: "Conjunto Amplio",
+      campaign_id: "120200000000010",
+      spend: "100.50",
+      impressions: "9000",
+      reach: "5000",
+      inline_link_clicks: "210",
+      clicks: "300",
+      actions: [
+        { action_type: "purchase", value: "4" },
+        { action_type: "offsite_conversion.fb_pixel_purchase", value: "4" },
+      ],
+      action_values: [{ action_type: "purchase", value: "380.25" }],
+      results: [{ indicator: "actions:purchase", values: [{ value: "4" }] }],
+    },
+    {
+      // Sin acciones ni resultados (Meta omite los campos).
+      ad_id: "120300000000002",
+      ad_name: "Imagen | Catálogo",
+      adset_name: "Conjunto Retargeting",
+      campaign_id: "120200000000010",
+      spend: "20",
+      impressions: "1500",
+      reach: "1200",
+      inline_link_clicks: "30",
+      clicks: "45",
+    },
+    {
+      // Sin impresiones ni gasto: se omite.
+      ad_id: "120300000000003",
+      ad_name: "Borrador",
+      adset_name: "Conjunto Amplio",
+      campaign_id: "120200000000010",
+      spend: "0",
+      impressions: "0",
+      reach: "0",
+      inline_link_clicks: "0",
+      clicks: "0",
+    },
+    {
+      // Archivado: no aparece en /ads.
+      ad_id: "120300000000004",
+      ad_name: "Antiguo",
+      adset_name: "Conjunto Amplio",
+      campaign_id: "120200000000011",
+      spend: "5",
+      impressions: "400",
+      reach: "380",
+      inline_link_clicks: "2",
+      clicks: "3",
+    },
+  ],
+};
+
+export const anunciosDatos = {
+  data: [
+    {
+      id: "120300000000001",
+      name: "Video | Oferta",
+      effective_status: "ACTIVE",
+      campaign_id: "120200000000010",
+      preview_shareable_link: "https://fb.me/1AbCdEfGh",
+      creative: {
+        thumbnail_url: MINIATURA,
+        id: "120400000000001",
+        effective_object_story_id: "100000000000001_120000000000001",
+        instagram_permalink_url: "https://www.instagram.com/p/AbCdEfG123/",
+      },
+    },
+    {
+      id: "120300000000002",
+      name: "Imagen | Catálogo",
+      effective_status: "ADSET_PAUSED",
+      campaign_id: "120200000000010",
+      // Miniatura inválida (http): se descarta. Enlaces inválidos: host ajeno, http y story mal formado.
+      preview_shareable_link: "http://fb.me/1AbCdEfGh",
+      creative: {
+        effective_object_story_id: "no-es-un-id",
+        instagram_permalink_url: "https://evil.com/x",
+        thumbnail_url: "http://scontent.xx.fbcdn.net/miniatura.jpg",
+        id: "120400000000002",
+      },
+    },
+  ],
+};
+
+/** Respuesta de la petición de miniaturas de 600 px (solo id y creative). */
+export const MINIATURA_GRANDE =
+  "https://scontent-mad1-1.xx.fbcdn.net/v/t45.1600-4/000000000_000000000000_n.jpg?stp=c0.5000x0.5000f_q75_p600x600&oh=00_AfFAKE&oe=69000000";
+export const anunciosGrandes = {
+  data: [
+    { id: "120300000000001", creative: { thumbnail_url: MINIATURA_GRANDE } },
+    { id: "120300000000002", creative: { thumbnail_url: MINIATURA_GRANDE } },
+  ],
+};

@@ -5,6 +5,8 @@ import {
   dataSources,
   metaAdsAlcance,
   metaAdsAlcanceCampana,
+  metaAdsAnuncios,
+  metaAdsAnunciosPeriodo,
   metaAdsCampaigns,
   metaAdsDaily,
 } from "@/db/schema";
@@ -80,6 +82,17 @@ async function leerEnTransaccion(
     .where(eq(metaAdsAlcanceCampana.clientId, clientId))
     .orderBy(asc(metaAdsAlcanceCampana.campaignId), asc(metaAdsAlcanceCampana.tipo));
 
+  const anunciosPeriodo = await baseDeDatos
+    .select()
+    .from(metaAdsAnunciosPeriodo)
+    .where(eq(metaAdsAnunciosPeriodo.clientId, clientId))
+    .orderBy(asc(metaAdsAnunciosPeriodo.adId), asc(metaAdsAnunciosPeriodo.tipo));
+  const anuncios = await baseDeDatos
+    .select()
+    .from(metaAdsAnuncios)
+    .where(eq(metaAdsAnuncios.clientId, clientId))
+    .orderBy(asc(metaAdsAnuncios.adId));
+
   const resultado = MetaAdsSnapshot.safeParse({
     cuentaId: origen.config.adAccountId,
     moneda: historico.currency,
@@ -125,6 +138,44 @@ async function leerEnTransaccion(
         ]),
       ).values(),
     ],
+    // Sin repetir (anuncio, rango): dos presets pueden compartir rango.
+    anunciosPorRango: [
+      ...new Map(
+        anunciosPeriodo.map((a) => [
+          `${a.adId}|${a.desde}|${a.hasta}`,
+          {
+            anuncioId: a.adId,
+            anuncio: a.adName,
+            conjunto: a.adsetName,
+            campanaId: a.campaignId,
+            desde: a.desde,
+            hasta: a.hasta,
+            gasto: a.spend,
+            impresiones: a.impressions,
+            alcance: a.reach,
+            clicsEnlace: a.linkClicks,
+            clics: a.clicks,
+            compras: a.purchases,
+            valorCompras: a.purchaseValue,
+            resultados: a.results,
+            tipoResultado: a.resultIndicator,
+          },
+        ]),
+      ).values(),
+    ],
+    anuncios: anuncios.map((a) => ({
+      anuncioId: a.adId,
+      nombre: a.name,
+      campanaId: a.campaignId,
+      estado: a.status,
+      miniatura: a.thumbnailUrl,
+      miniaturaGrande: a.thumbnailUrlLarge,
+      enlaces: {
+        instagram: a.instagramUrl,
+        facebook: a.facebookUrl,
+        vistaPrevia: a.previewUrl,
+      },
+    })),
     obtenidoEn: historico.syncedAt.toISOString(),
   });
 

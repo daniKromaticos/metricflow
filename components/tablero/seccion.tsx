@@ -125,3 +125,38 @@ export function SeccionCargando() {
     </div>
   );
 }
+
+/** Tarjetas por grupo del esqueleto del Resumen: Anuncios (3), Tráfico web (4), Ecommerce (4). */
+const ESQUELETO_RESUMEN = [3, 4, 4] as const;
+
+/**
+ * Esqueleto FIJO del Resumen: misma estructura que la página final (encabezado y grupos con
+ * título y tarjetas KPI de la misma altura, en la misma rejilla) para que nada salte al cargar.
+ */
+export function ResumenCargando() {
+  return (
+    <div className="flex flex-col gap-8" role="status" aria-label="Cargando el resumen">
+      <BarraCarga />
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-7 w-40" />
+        <Skeleton className="h-4 w-96 max-w-full" />
+      </div>
+      {ESQUELETO_RESUMEN.map((tarjetas, g) => (
+        <div key={g} className="flex flex-col gap-3">
+          <Skeleton className="h-6 w-48" />
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {Array.from({ length: tarjetas }, (_, i) => (
+              <Card key={i} size="sm" aria-hidden="true">
+                <CardContent className="flex flex-col gap-1.5">
+                  <Skeleton className="h-5 w-28" />
+                  <Skeleton className="h-8 w-24" />
+                  <Skeleton className="h-4 w-36" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}

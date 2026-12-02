@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { TransicionSeccion } from "@/components/tablero/transicion-seccion";
 import { Aparicion } from "@/components/tablero/aparicion";
 import { SeccionResumen } from "@/components/tablero/seccion-resumen";
-import { SeccionCargando } from "@/components/tablero/seccion";
+import { ResumenCargando } from "@/components/tablero/seccion";
 import { cargarSeleccion, cargarSeccion, type ParametrosBusqueda } from "./datos";
 
 export const metadata = { title: "Resumen · MetricFlow" };
@@ -10,7 +10,7 @@ export const metadata = { title: "Resumen · MetricFlow" };
 export default function PaginaResumen({ params, searchParams }: PageProps<"/clientes/[slug]">) {
   return (
     <TransicionSeccion>
-      <Suspense fallback={<SeccionCargando />}>
+      <Suspense fallback={<ResumenCargando />}>
         <Contenido params={params} searchParams={searchParams} />
       </Suspense>
     </TransicionSeccion>

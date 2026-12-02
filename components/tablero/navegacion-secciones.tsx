@@ -27,10 +27,18 @@ export function NavegacionSecciones({
   seleccion?: SeleccionPeriodo;
 }) {
   const pathname = usePathname();
-  // Pestaña pulsada: se marca al instante, sin esperar a que llegue la página. Deja de valer
-  // en cuanto cambia la ruta (`desde` ya no coincide con la actual).
+  // Pestaña pulsada: se marca al instante, sin esperar a que llegue la página. Se OLVIDA en
+  // cuanto cambia la ruta: si no, al volver a la ruta de origen por otro enlace (p. ej. una
+  // tarjeta del Resumen que lleva a la pestaña desde la que se pulsó Resumen) revivía y dejaba
+  // marcada la pestaña equivocada.
   const [pulsada, setPulsada] = useState<{ href: string; desde: string } | null>(null);
-  const actual = pulsada && pulsada.desde === pathname ? pulsada.href : pathname;
+  const [rutaPrevia, setRutaPrevia] = useState(pathname);
+  if (rutaPrevia !== pathname) {
+    setRutaPrevia(pathname);
+    setPulsada(null);
+  }
+  const actual =
+    rutaPrevia === pathname && pulsada && pulsada.desde === pathname ? pulsada.href : pathname;
   const base = `/clientes/${slug}`;
   const pestanas = [
     ...PESTANAS.filter((p) => secciones.includes(p.seccion)),
