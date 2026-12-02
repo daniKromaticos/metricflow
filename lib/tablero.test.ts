@@ -136,6 +136,16 @@ describe("recortarTablero", () => {
     expect(recortarTablero(tablero, admin)).toBe(tablero);
   }, 20_000);
 
+  it("Resumen del cliente: Tráfico web sin Usuarios orgánicos (4 tarjetas); la agencia lo conserva", async () => {
+    const tablero = await demo();
+    const claves = (t: typeof tablero) =>
+      t.resumen!.grupos.find((g) => g.clave === "trafico")!.kpis.map((k) => k.clave);
+    expect(claves(tablero)).toContain("usuariosOrganicos");
+    const delCliente = claves(recortarTablero(tablero, cliente(["resumen"])));
+    expect(delCliente).not.toContain("usuariosOrganicos");
+    expect(delCliente).toEqual(["usuarios", "sesiones", "usuariosNuevos", "sesionesOrganicas"]);
+  }, 20_000);
+
   it("un cliente solo recibe el Resumen y Tráfico web, aunque tenga otras secciones guardadas", async () => {
     const recortado = recortarTablero(await demo(), cliente(["resumen", "trafico", "anuncios"]));
     expect(recortado.resumen).not.toBeNull();
@@ -245,6 +255,78 @@ describe("recortarTablero", () => {
     expect(json).not.toContain(anunciosEjemplo.kpis.gasto.etiqueta);
     expect(json).not.toContain(anunciosEjemplo.kpis.roas.etiqueta);
     expect(TableroCliente.safeParse(recortado).success).toBe(true);
+  });
+
+  it("tabla de anuncios del cliente: solo activos, sin inversión ni estado, ordenada por impresiones", () => {
+    const recortado = recortarTablero(tableroConAnuncios, cliente(["resumen"])).anuncios!;
+    const filas = recortado.tablaAnuncios;
+    expect(recortado.tablaAnunciosDisponible).toBe(true);
+    const esperado = anunciosEjemplo.tablaAnuncios
+      .filter((f) => f.estado === "activa" && f.impresiones > 0)
+      .sort((x, y) => y.impresiones - x.impresiones)
+      .map((f) => f.anuncioId);
+    expect(esperado.length).toBeGreaterThan(0);
+    expect(esperado.length).toBeLessThan(anunciosEjemplo.tablaAnuncios.length);
+    expect(filas.map((f) => f.anuncioId)).toEqual(esperado);
+    const permitidas = new Set([
+      "anuncioId",
+      "anuncio",
+      "conjunto",
+      "campana",
+      "miniatura",
+      "miniaturaGrande",
+      "enlaces",
+      "resultado",
+      "resultados",
+      "impresiones",
+      "alcance",
+      "clicsEnlace",
+      "ctr",
+      "compras",
+    ]);
+    for (const f of filas) for (const k of Object.keys(f)) expect(permitidas.has(k)).toBe(true);
+    const json = JSON.stringify(filas);
+    for (const interno of [
+      "gasto",
+      "roas",
+      "costePorResultado",
+      "valorCompras",
+      "estado",
+      "campanaId",
+    ]) {
+      expect(json).not.toContain(`"${interno}"`);
+    }
+  });
+
+  it("tabla de anuncios del cliente: oculta los resultados de mensajes y de visitas a la página", () => {
+    const base = anunciosEjemplo.tablaAnuncios[0]!;
+    const fila = (anuncioId: string, tipo: string) => ({
+      ...base,
+      anuncioId,
+      estado: "activa" as const,
+      impresiones: 100,
+      resultado: { tipo, etiqueta: "x", etiquetaCoste: "y" },
+      resultados: 7,
+    });
+    const tablero = {
+      ...tableroConAnuncios,
+      anuncios: {
+        ...anunciosEjemplo,
+        tablaAnuncios: [
+          fila("1", "actions:onsite_conversion.messaging_conversation_started_7d"),
+          fila("2", "actions:omni_landing_page_view"),
+          fila("3", "actions:link_click"),
+        ],
+      },
+    };
+    const filas = recortarTablero(tablero, cliente(["resumen"])).anuncios!.tablaAnuncios;
+    const porId = new Map(filas.map((f) => [f.anuncioId, f]));
+    expect(porId.get("1")!.resultado).toBeNull();
+    expect(porId.get("1")).not.toHaveProperty("resultados");
+    expect(porId.get("2")!.resultado).toBeNull();
+    expect(porId.get("2")).not.toHaveProperty("resultados");
+    expect(porId.get("3")!.resultado?.tipo).toBe("actions:link_click");
+    expect(porId.get("3")!.resultados).toBe(7);
   });
 
   it("la agencia conserva Anuncios completo", () => {

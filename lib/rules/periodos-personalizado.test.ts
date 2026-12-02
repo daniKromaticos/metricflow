@@ -209,6 +209,8 @@ function meta(alcancePorRango: MetaAdsSnapshot["alcancePorRango"]): MetaAdsSnaps
     alcancePorRango,
     campanas: [],
     alcancePorCampana: [],
+    anunciosPorRango: [],
+    anuncios: [],
     obtenidoEn: OBTENIDO,
   } as MetaAdsSnapshot;
 }

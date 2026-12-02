@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { GscDispositivo } from "./search-console";
 import { GeoMotor } from "./geo";
-import { MetaEstadoCampana, MetaPresupuesto } from "./meta-ads";
+import { MetaEstadoCampana, MetaPresupuesto, EnlacesAnuncio, UrlMiniaturaMeta } from "./meta-ads";
 
 /**
  * Vista del tablero de un cliente: lo que lib/rules (construirTablero) CALCULA a partir de
@@ -448,14 +448,21 @@ export const SeccionAnunciosCompleta = z.object({
    * presupuesto = null en todas las campañas y la UI oculta la columna. Ausente = true.
    */
   presupuestoVisible: z.boolean().optional(),
+  /**
+   * Tabla de anuncios del periodo (máx. 100, gasto desc). Solo existe para los PERIODOS
+   * PREDEFINIDOS: con un rango personalizado va vacía y tablaAnunciosDisponible = false.
+   */
+  tablaAnuncios: z.array(z.lazy(() => FilaAnuncio)).max(100),
+  tablaAnunciosDisponible: z.boolean(),
 });
 export type SeccionAnunciosCompleta = z.infer<typeof SeccionAnunciosCompleta>;
 
 /**
  * Anuncios tal como llega a la UI. Para el rol cliente, lib/tablero.ts (recortarTablero) deja
  * SOLO alcance, impresiones y clics en enlaces (DECISIONES 2026-12-02): sin gasto, ratios ni
- * compras, sin evolución y sin tabla de campañas. Por eso el resto es opcional aquí:
- * ausente = no se pinta.
+ * compras, sin evolución y sin tabla de campañas; la tabla de anuncios con FilaAnuncioCliente
+ * (solo anuncios activos, sin inversión; reordenada por impresiones). Por eso el resto es
+ * opcional aquí: ausente = no se pinta.
  */
 export const SeccionAnuncios = SeccionAnunciosCompleta.extend({
   kpis: KpisAnunciosCompletos.partial({
@@ -470,6 +477,26 @@ export const SeccionAnuncios = SeccionAnunciosCompleta.extend({
   }),
   evolucion: SeccionAnunciosCompleta.shape.evolucion.optional(),
   campanas: SeccionAnunciosCompleta.shape.campanas.optional(),
+  /** Agencia: FilaAnuncio completa. Cliente: solo los campos de FilaAnuncioCliente. */
+  tablaAnuncios: z
+    .array(
+      z.lazy(() =>
+        FilaAnuncio.partial({
+          conjunto: true,
+          campanaId: true,
+          estado: true,
+          resultado: true,
+          resultados: true,
+          costePorResultado: true,
+          gasto: true,
+          ctr: true,
+          compras: true,
+          valorCompras: true,
+          roas: true,
+        }),
+      ),
+    )
+    .max(100),
 });
 export type SeccionAnuncios = z.infer<typeof SeccionAnuncios>;
 
@@ -547,6 +574,64 @@ export const TotalesCampanas = z.object({
   visitasPaginaDestino: noNegativo,
 });
 export type TotalesCampanas = z.infer<typeof TotalesCampanas>;
+
+/**
+ * Fila de la tabla de ANUNCIOS del periodo (totales de MetaAnuncioPeriodo). Solo anuncios con
+ * actividad (impresiones o gasto > 0). Fórmulas (lib/rules): ctr = clicsEnlace / impresiones ·
+ * costePorResultado = gasto / resultados · roas = valorCompras / gasto (null si divisor 0).
+ * `estado` y `miniatura` son null si el anuncio no vino en /ads (archivado o eliminado).
+ */
+export const FilaAnuncio = z.object({
+  anuncioId: z.string(),
+  anuncio: z.string(),
+  conjunto: z.string(),
+  /** ID de la campaña: la UI filtra los anuncios de una campaña (vínculo desde Campañas). */
+  campanaId: z.string(),
+  /** Nombre de la campaña ("" si no se conoce). */
+  campana: z.string(),
+  estado: MetaEstadoCampana.nullable(),
+  /** URL https de la miniatura (fbcdn.net, firmada y con caducidad) o null. */
+  miniatura: UrlMiniaturaMeta.nullable(),
+  /** Miniatura a 600×600 para la vista ampliada (solo se carga al abrirla) o null. */
+  miniaturaGrande: UrlMiniaturaMeta.nullable(),
+  /** Enlaces a la publicación (Instagram, Facebook, vista previa), para abrirla en otra pestaña. */
+  enlaces: EnlacesAnuncio,
+  resultado: ResultadoCampana.nullable(),
+  resultados: noNegativo,
+  costePorResultado: noNegativo.nullable(),
+  gasto: noNegativo,
+  impresiones: noNegativo,
+  alcance: noNegativo,
+  clicsEnlace: noNegativo,
+  ctr: noNegativo.nullable(),
+  compras: noNegativo,
+  valorCompras: noNegativo,
+  roas: noNegativo.nullable(),
+});
+export type FilaAnuncio = z.infer<typeof FilaAnuncio>;
+
+/**
+ * Fila de anuncio para el rol cliente (DECISIONES 2026-12-02): solo anuncios ACTIVOS, sin datos
+ * de inversión (gasto, coste por resultado, valor de compras, ROAS), sin presupuesto ni estado.
+ * Resultados: `resultado` null y `resultados` ausente si el resultado es de mensajes o de
+ * visitas a la página de destino (el cliente no los ve).
+ */
+export const FilaAnuncioCliente = FilaAnuncio.pick({
+  anuncioId: true,
+  anuncio: true,
+  conjunto: true,
+  campana: true,
+  miniatura: true,
+  miniaturaGrande: true,
+  enlaces: true,
+  resultado: true,
+  impresiones: true,
+  alcance: true,
+  clicsEnlace: true,
+  ctr: true,
+  compras: true,
+}).extend({ resultados: noNegativo.optional() });
+export type FilaAnuncioCliente = z.infer<typeof FilaAnuncioCliente>;
 
 // ---------- Tablero completo ----------
 

@@ -4,6 +4,8 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { clientLogos, clients, dataSources, ga4Totales, metaAdsAlcance } from "@/db/schema";
 import {
+  type ClaveGrupoResumen,
+  type FilaAnuncioCliente,
   type Kpi,
   PRESET_POR_DEFECTO,
   type PresetPeriodo,
@@ -134,11 +136,24 @@ export function kpiVisibleParaCliente(kpi: Pick<Kpi, "sinDato" | "valor">): bool
   return kpi.sinDato !== true && kpi.valor !== 0;
 }
 
+/**
+ * KPIs del Resumen que el cliente no ve, por grupo. Tráfico: sin "Usuarios orgánicos", para
+ * que queden 4 tarjetas en una fila (DECISIONES 2026-12-02).
+ */
+const KPIS_RESUMEN_OCULTOS_CLIENTE: Partial<Record<ClaveGrupoResumen, ReadonlySet<string>>> = {
+  trafico: new Set(["usuariosOrganicos"]),
+};
+
 function resumenParaCliente(resumen: SeccionResumen): SeccionResumen {
   return {
     grupos: resumen.grupos
       .filter((g) => g.conectado)
-      .map((g) => ({ ...g, kpis: g.kpis.filter(kpiVisibleParaCliente) }))
+      .map((g) => ({
+        ...g,
+        kpis: g.kpis.filter(
+          (k) => kpiVisibleParaCliente(k) && !KPIS_RESUMEN_OCULTOS_CLIENTE[g.clave]?.has(k.clave),
+        ),
+      }))
       .filter((g) => g.kpis.length > 0),
     evolucion: [],
   };
@@ -185,7 +200,9 @@ export function traficoParaCliente(trafico: SeccionTrafico): SeccionTrafico {
  * Anuncios para el rol cliente (DECISIONES 2026-12-02): SOLO alcance, impresiones y clics en
  * enlaces, con lista blanca explícita. Fuera gasto, CTR, CPC, CPM, compras, valor, ROAS y
  * coste por compra, la evolución (gasto/compras/ROAS) y la tabla de campañas (presupuestos,
- * gasto por campaña).
+ * gasto por campaña). La tabla de anuncios va con FilaAnuncioCliente: solo anuncios ACTIVOS,
+ * sin inversión, presupuesto ni estado, sin resultados de mensajes ni de visitas a la página,
+ * y REORDENADA por impresiones (el orden por gasto con que llega delataría la inversión).
  */
 export function anunciosParaCliente(anuncios: SeccionAnuncios): SeccionAnuncios {
   const k = anuncios.kpis;
@@ -193,8 +210,47 @@ export function anunciosParaCliente(anuncios: SeccionAnuncios): SeccionAnuncios 
     moneda: anuncios.moneda,
     kpis: { alcance: k.alcance, impresiones: k.impresiones, clicsEnlace: k.clicsEnlace },
     presupuestoVisible: false,
+    tablaAnuncios: anuncios.tablaAnuncios
+      // Solo anuncios activos y con impresiones (uno con gasto y 0 impresiones delataría la
+      // inversión). El estado se usa para filtrar y no se envía.
+      .filter((f) => f.estado === "activa" && f.impresiones > 0)
+      .sort(
+        (a, b) =>
+          b.impresiones - a.impresiones ||
+          (a.anuncio < b.anuncio ? -1 : a.anuncio > b.anuncio ? 1 : 0),
+      )
+      .map((f): FilaAnuncioCliente => {
+        const oculto = f.resultado ? RESULTADOS_OCULTOS_CLIENTE.has(f.resultado.tipo) : false;
+        return {
+          anuncioId: f.anuncioId,
+          anuncio: f.anuncio,
+          conjunto: f.conjunto ?? "",
+          campana: f.campana,
+          miniatura: f.miniatura,
+          miniaturaGrande: f.miniaturaGrande,
+          enlaces: f.enlaces,
+          resultado: oculto ? null : (f.resultado ?? null),
+          ...(oculto || f.resultados === undefined ? {} : { resultados: f.resultados }),
+          impresiones: f.impresiones,
+          alcance: f.alcance,
+          clicsEnlace: f.clicsEnlace,
+          ctr: f.ctr ?? null,
+          compras: f.compras ?? 0,
+        };
+      }),
+    tablaAnunciosDisponible: anuncios.tablaAnunciosDisponible,
   };
 }
+
+/**
+ * Tipos de resultado de Meta que el cliente no ve en la tabla de anuncios (DECISIONES
+ * 2026-12-02): conversaciones con mensajes y visitas a la página de destino.
+ */
+const RESULTADOS_OCULTOS_CLIENTE: ReadonlySet<string> = new Set([
+  "actions:onsite_conversion.messaging_conversation_started_7d",
+  "actions:omni_landing_page_view",
+  "actions:landing_page_view",
+]);
 
 /** Tablero completo del cliente por slug, si el usuario puede ver ese workspace. */
 async function construirTableroCliente(

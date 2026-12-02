@@ -72,6 +72,8 @@ function metaSnap(
     alcancePorRango: [],
     campanas: [],
     alcancePorCampana: [],
+    anunciosPorRango: [],
+    anuncios: [],
     obtenidoEn: OBTENIDO,
     ...extra,
   };

@@ -5,6 +5,8 @@ import {
   dataSources,
   metaAdsAlcance,
   metaAdsAlcanceCampana,
+  metaAdsAnuncios,
+  metaAdsAnunciosPeriodo,
   metaAdsCampaigns,
   metaAdsDaily,
 } from "@/db/schema";
@@ -300,6 +302,54 @@ export async function sincronizarMetaAds(opciones: {
       );
       if (alcancesCampana.length > 0) {
         await tx.insert(metaAdsAlcanceCampana).values(alcancesCampana);
+      }
+
+      // Anuncios: totales por rango (una fila por anuncio y tipo '<preset>:actual', aunque dos
+      // presets compartan rango) y datos del anuncio. Ambas tablas se reemplazan enteras.
+      await tx.delete(metaAdsAnunciosPeriodo).where(eq(metaAdsAnunciosPeriodo.clientId, clientId));
+      const anunciosPeriodo = tiposCampana.flatMap((r) =>
+        snapshot.anunciosPorRango
+          .filter((a) => a.desde === r.desde && a.hasta === r.hasta)
+          .map((a) => ({
+            clientId,
+            tipo: r.tipo,
+            adId: a.anuncioId,
+            adName: a.anuncio,
+            adsetName: a.conjunto,
+            campaignId: a.campanaId,
+            desde: a.desde,
+            hasta: a.hasta,
+            spend: a.gasto,
+            impressions: a.impresiones,
+            reach: a.alcance,
+            linkClicks: a.clicsEnlace,
+            clicks: a.clics,
+            purchases: a.compras,
+            purchaseValue: a.valorCompras,
+            results: a.resultados,
+            resultIndicator: a.tipoResultado,
+            syncedAt: ahora,
+          })),
+      );
+      for (let i = 0; i < anunciosPeriodo.length; i += TAMANO_LOTE) {
+        await tx.insert(metaAdsAnunciosPeriodo).values(anunciosPeriodo.slice(i, i + TAMANO_LOTE));
+      }
+      await tx.delete(metaAdsAnuncios).where(eq(metaAdsAnuncios.clientId, clientId));
+      const datosAnuncios = snapshot.anuncios.map((a) => ({
+        clientId,
+        adId: a.anuncioId,
+        name: a.nombre,
+        campaignId: a.campanaId,
+        status: a.estado,
+        thumbnailUrl: a.miniatura,
+        thumbnailUrlLarge: a.miniaturaGrande,
+        instagramUrl: a.enlaces.instagram,
+        facebookUrl: a.enlaces.facebook,
+        previewUrl: a.enlaces.vistaPrevia,
+        syncedAt: ahora,
+      }));
+      for (let i = 0; i < datosAnuncios.length; i += TAMANO_LOTE) {
+        await tx.insert(metaAdsAnuncios).values(datosAnuncios.slice(i, i + TAMANO_LOTE));
       }
 
       await tx
