@@ -141,6 +141,19 @@ export function puedeVerSeccion(usuario: Usuario, seccion: SeccionTablero): bool
   return esAgencia(usuario) || (SECCIONES_CLIENTE.includes(seccion) && usuario.secciones.includes(seccion));
 }
 
+/**
+ * ¿Se le muestra esta sección (pestaña y ruta)? Como `puedeVerSeccion` y, para un cliente,
+ * las secciones distintas del Resumen solo si su fuente está conectada (`conectada`).
+ */
+export function puedeVerSeccionConectada(
+  usuario: Usuario,
+  seccion: SeccionTablero,
+  conectada: boolean,
+): boolean {
+  if (!puedeVerSeccion(usuario, seccion)) return false;
+  return esAgencia(usuario) || seccion === "resumen" || conectada;
+}
+
 /** Ventana en la que una sesión creada desde un enlace de correo puede fijar la contraseña. */
 export const VENTANA_ENLACE_MS = 10 * 60 * 1000;
 

@@ -51,6 +51,15 @@ function desdeKpi(fuente: FuenteMetrica, kpi: Kpi): ValorMetrica {
   return armar(fuente, kpi.formato, kpi.mejorSiBaja, kpi.valor, kpi.anterior);
 }
 
+/** Como `desdeKpi`, pero un KPI ausente (p. ej. recortado para el rol cliente) es "sin dato". */
+function desdeKpiOpcional(
+  fuente: FuenteMetrica,
+  formato: ValorMetrica["formato"],
+  kpi: Kpi | undefined,
+): ValorMetrica {
+  return kpi ? desdeKpi(fuente, kpi) : armar(fuente, formato, false, null, null);
+}
+
 function cociente(a: number | null, b: number | null): number | null {
   if (a === null || b === null || b === 0) return null;
   return numeroOnull(a / b);
@@ -105,8 +114,12 @@ export function calcularMetricas(
     metricas["ga4.sesiones"] = sesiones;
     metricas["ga4.sesionesOrganicas"] = organicas;
     metricas["ga4.conversiones"] = conversiones;
-    metricas["ga4.ingresos"] = desdeKpi("ga4", k.ingresos);
-    metricas["ga4.tiempoInteraccionMedio"] = desdeKpi("ga4", k.tiempoInteraccionMedio);
+    metricas["ga4.ingresos"] = desdeKpiOpcional("ga4", "moneda", k.ingresos);
+    metricas["ga4.tiempoInteraccionMedio"] = desdeKpiOpcional(
+      "ga4",
+      "duracion",
+      k.tiempoInteraccionMedio,
+    );
     metricas["ga4.tasaConversion"] = derivada("ga4", "porcentaje", conversiones, sesiones);
     metricas["ga4.proporcionOrganica"] = derivada("ga4", "porcentaje", organicas, sesiones);
   }
@@ -129,16 +142,16 @@ export function calcularMetricas(
     const k = anuncios.kpis;
     const impresiones = desdeKpi("metaAds", k.impresiones);
     const alcance = desdeKpi("metaAds", k.alcance);
-    metricas["metaAds.gasto"] = desdeKpi("metaAds", k.gasto);
+    metricas["metaAds.gasto"] = desdeKpiOpcional("metaAds", "moneda", k.gasto);
     metricas["metaAds.impresiones"] = impresiones;
     metricas["metaAds.alcance"] = alcance;
     metricas["metaAds.clicsEnlace"] = desdeKpi("metaAds", k.clicsEnlace);
-    metricas["metaAds.ctr"] = desdeKpi("metaAds", k.ctr);
-    metricas["metaAds.cpm"] = desdeKpi("metaAds", k.cpm);
-    metricas["metaAds.compras"] = desdeKpi("metaAds", k.compras);
-    metricas["metaAds.valorCompras"] = desdeKpi("metaAds", k.valorCompras);
-    metricas["metaAds.roas"] = desdeKpi("metaAds", k.roas);
-    metricas["metaAds.costePorCompra"] = desdeKpi("metaAds", k.costePorCompra);
+    metricas["metaAds.ctr"] = desdeKpiOpcional("metaAds", "porcentaje", k.ctr);
+    metricas["metaAds.cpm"] = desdeKpiOpcional("metaAds", "moneda", k.cpm);
+    metricas["metaAds.compras"] = desdeKpiOpcional("metaAds", "decimal", k.compras);
+    metricas["metaAds.valorCompras"] = desdeKpiOpcional("metaAds", "moneda", k.valorCompras);
+    metricas["metaAds.roas"] = desdeKpiOpcional("metaAds", "decimal", k.roas);
+    metricas["metaAds.costePorCompra"] = desdeKpiOpcional("metaAds", "moneda", k.costePorCompra);
     metricas["metaAds.frecuencia"] = derivada("metaAds", "decimal", impresiones, alcance);
   }
 

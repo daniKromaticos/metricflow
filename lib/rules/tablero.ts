@@ -54,7 +54,7 @@ export function construirTablero(entrada: EntradaTablero): TableroCliente {
   const meses = ultimosMeses(entrada.ahora, 12);
 
   const anuncios = metaAds ? construirAnuncios(metaAds, periodo, meses) : null;
-  const trafico = ga4 ? construirTrafico(ga4, periodo, meses) : null;
+  const trafico = ga4 ? construirTrafico(ga4, periodo) : null;
 
   const evolucion: ReturnType<typeof evolucionGsc> = [];
   if (gsc) evolucion.push(...evolucionGsc(gsc, meses).filter((s) => s.clave !== "posicion"));

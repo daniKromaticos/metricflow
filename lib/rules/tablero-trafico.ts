@@ -1,4 +1,10 @@
-import type { Ga4FilaDiaria, Ga4Snapshot, PeriodoComparado, TableroCliente } from "@/lib/contracts";
+import type {
+  FormatoValor,
+  Ga4FilaDiaria,
+  Ga4Snapshot,
+  PeriodoComparado,
+  SeccionTraficoCompleta,
+} from "@/lib/contracts";
 import {
   crearKpi,
   dividir,
@@ -8,11 +14,12 @@ import {
   kpisSiHayDatos,
   porDescYTexto,
   serieMensual,
+  seriePeriodo,
   suma,
 } from "./kpi";
 import { enRango } from "./periodos";
 
-export type SeccionTraficoCalculada = NonNullable<TableroCliente["trafico"]>;
+export type SeccionTraficoCalculada = SeccionTraficoCompleta;
 
 export const CANAL_ORGANICO = "Organic Search";
 
@@ -156,12 +163,11 @@ function paginasDelPeriodo(ga4: Ga4Snapshot, periodo: PeriodoComparado): Ga4Snap
  * Tiempo medio por página = tiempo de interacción / vistas.
  * El KPI "anterior" es null si no hay filas en el periodo anterior o si este empieza antes de
  * `ga4.desde` (cobertura parcial: no se compara contra un periodo incompleto).
- * Las series mensuales omiten los meses sin cobertura (ver `mesesCubiertos`).
+ * La evolución son series DENTRO del periodo (por día o por mes, ver `seriePeriodo`).
  */
 export function construirTrafico(
   ga4: Ga4Snapshot,
   periodo: PeriodoComparado,
-  meses: readonly string[],
 ): SeccionTraficoCalculada {
   const a = totalesGa4(ga4, periodo.desde, periodo.hasta);
   const p = totalesGa4(ga4, periodo.anteriorDesde, periodo.anteriorHasta);
@@ -178,7 +184,23 @@ export function construirTrafico(
     >,
   ): number | null => (hayPrev ? p[k] : null);
 
-  const cubiertos = mesesCubiertos(ga4, meses);
+  /** Series dentro del periodo elegido (por día o por mes según su duración). */
+  const serie = (
+    clave: string,
+    etiqueta: string,
+    formato: FormatoValor,
+    valorDe: (m: Ga4FilaDiaria[]) => number,
+  ) =>
+    seriePeriodo(
+      clave,
+      etiqueta,
+      formato,
+      ga4.filas,
+      periodo.desde,
+      periodo.hasta,
+      { desde: ga4.desde, hasta: ga4.hasta },
+      valorDe,
+    );
   const filas = filasEnRango(ga4, periodo.desde, periodo.hasta);
   const porCanal = new Map<string, number>();
   for (const f of filas) porCanal.set(f.canal, (porCanal.get(f.canal) ?? 0) + f.sesiones);
@@ -267,13 +289,12 @@ export function construirTrafico(
       tasaConversion: tasaActual === null ? marcarSinDato(kpiTasa) : kpiTasa,
     }),
     evolucion: [
-      ...evolucionSesiones(ga4, meses),
-      serieMensual("conversiones", "Conversiones", "decimal", cubiertos, ga4.filas, (m) =>
-        suma(m.map((f) => f.eventosClave)),
+      serie("sesiones", "Sesiones", "entero", (m) => suma(m.map((f) => f.sesiones))),
+      serie("sesionesOrganicas", "Sesiones orgánicas", "entero", (m) =>
+        suma(m.filter((f) => f.canal === CANAL_ORGANICO).map((f) => f.sesiones)),
       ),
-      serieMensual("ingresos", "Ingresos", "moneda", cubiertos, ga4.filas, (m) =>
-        suma(m.map((f) => f.ingresos)),
-      ),
+      serie("conversiones", "Conversiones", "decimal", (m) => suma(m.map((f) => f.eventosClave))),
+      serie("ingresos", "Ingresos", "moneda", (m) => suma(m.map((f) => f.ingresos))),
     ],
     canales,
     paginas,

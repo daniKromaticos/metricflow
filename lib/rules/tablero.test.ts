@@ -310,9 +310,9 @@ describe("construirTablero: tráfico", () => {
     expect(t.trafico!.moneda).toBe("EUR");
     expect(k.sesiones).toMatchObject({ valor: 40, anterior: 20 });
     expect(k.sesionesOrganicas).toMatchObject({ valor: 30, anterior: 20 });
-    expect(k.tiempoInteraccionMedio.valor).toBeCloseTo(10);
+    expect(k.tiempoInteraccionMedio!.valor).toBeCloseTo(10);
     expect(k.conversiones.valor).toBe(4);
-    expect(k.ingresos.valor).toBe(50);
+    expect(k.ingresos!.valor).toBe(50);
     expect(k.compras).toMatchObject({ valor: 0, formato: "entero" });
     expect(k.tasaConversion).toMatchObject({ valor: 0, formato: "porcentaje" });
     expect(k.vistasProducto).toMatchObject({ valor: 0, anterior: 0 });
@@ -325,7 +325,7 @@ describe("construirTablero: tráfico", () => {
     const t = construirTablero(
       entrada({ ga4: ga4Snap([ga4Fila({ sesiones: 0, tiempoInteraccionSeg: 0 })]) }),
     );
-    expect(t.trafico!.kpis.tiempoInteraccionMedio.valor).toBe(0);
+    expect(t.trafico!.kpis.tiempoInteraccionMedio!.valor).toBe(0);
   });
 
   it("usuarios: exacto si el rango coincide con el snapshot; estimado y acotado si no", () => {
@@ -403,20 +403,30 @@ describe("construirTablero: tráfico", () => {
     ];
     const t = construirTablero(entrada({ ga4: ga4Snap(filas, { desde: "2026-03-01" }) }));
     const ses = t.trafico!.evolucion.find((e) => e.clave === "sesiones")!;
-    expect(ses.puntos.map((x) => x.mes)).toEqual(["2026-03", "2026-04", "2026-05"]);
+    // la evolución del Tráfico es del periodo (7 días, 05-08..05-14), no de 12 meses
+    expect(ses.granularidad).toBe("dia");
+    expect(ses.puntos.map((x) => x.x)).toEqual([
+      "2026-05-08",
+      "2026-05-09",
+      "2026-05-10",
+      "2026-05-11",
+      "2026-05-12",
+      "2026-05-13",
+      "2026-05-14",
+    ]);
     for (const clave of ["sesionesOrganicas", "conversiones", "ingresos"]) {
-      expect(t.trafico!.evolucion.find((e) => e.clave === clave)!.puntos).toHaveLength(3);
+      expect(t.trafico!.evolucion.find((e) => e.clave === clave)!.puntos).toHaveLength(7);
     }
     expect(t.resumen!.evolucion.find((e) => e.clave === "sesionesOrganicas")!.puntos).toHaveLength(
       3,
     );
     expect(t.trafico!.kpis.sesiones.anterior).toBe(7);
 
-    // desde a mitad de mes: ese mes cuenta como sin dato
-    const mitad = construirTablero(entrada({ ga4: ga4Snap(filas, { desde: "2026-03-15" }) }));
+    // desde dentro del periodo: los días anteriores a ga4.desde se omiten
+    const mitad = construirTablero(entrada({ ga4: ga4Snap(filas, { desde: "2026-05-10" }) }));
     expect(
-      mitad.trafico!.evolucion.find((e) => e.clave === "sesiones")!.puntos.map((x) => x.mes),
-    ).toEqual(["2026-04", "2026-05"]);
+      mitad.trafico!.evolucion.find((e) => e.clave === "sesiones")!.puntos.map((x) => x.x),
+    ).toEqual(["2026-05-10", "2026-05-11", "2026-05-12", "2026-05-13", "2026-05-14"]);
 
     // cobertura parcial del periodo anterior: anterior null (aunque haya filas)
     const parcial = construirTablero(entrada({ ga4: ga4Snap(filas, { desde: "2026-05-04" }) }));
@@ -584,8 +594,8 @@ describe("construirTablero: anuncios", () => {
     const t = construirTablero(
       entrada({ metaAds: meta }, { actualizacion: { ...ACT, metaAds: OBTENIDO } }),
     );
-    expect(t.anuncios?.kpis.gasto.valor).toBe(50);
-    expect(t.anuncios?.kpis.roas.valor).toBe(2);
+    expect(t.anuncios?.kpis.gasto?.valor).toBe(50);
+    expect(t.anuncios?.kpis.roas?.valor).toBe(2);
     expect(t.anuncios?.campanas).toHaveLength(1);
     expect(t.actualizacion.metaAds).toBe(OBTENIDO);
   });

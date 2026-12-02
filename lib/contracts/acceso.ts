@@ -7,7 +7,9 @@ import { z } from "zod";
  *
  * - admin: equipo de la agencia que además gestiona usuarios.
  * - equipo: equipo de la agencia; ve y opera todos los clientes (conexiones, sincronizar).
- * - cliente: persona de UN cliente; solo ve el Resumen de su workspace (SECCIONES_CLIENTE).
+ * - cliente: persona de UN cliente; solo ve SECCIONES_CLIENTE de su workspace: el Resumen y,
+ *   si su fuente está conectada, Tráfico web (GA4) y Anuncios (Meta Ads), en versión
+ *   simplificada (DECISIONES 2026-12-02).
  *   Ya no hay permisos por sección (DECISIONES 2026-11-30): la columna usuarios.secciones se
  *   conserva pero se ignora. Nunca ve Conexiones ni la administración.
  */
@@ -29,8 +31,12 @@ export type SeccionTablero = z.infer<typeof SeccionTablero>;
 /** Todas las secciones, en el orden de la navegación. */
 export const SECCIONES_TABLERO: readonly SeccionTablero[] = SeccionTablero.options;
 
-/** Lo que ve SIEMPRE un usuario cliente, sea cual sea lo guardado en usuarios.secciones. */
-export const SECCIONES_CLIENTE: readonly SeccionTablero[] = ["resumen"];
+/**
+ * Lo que puede ver un usuario cliente, sea cual sea lo guardado en usuarios.secciones.
+ * Las que no son el Resumen se le muestran SOLO si su fuente está conectada (si no, ni la
+ * pestaña ni la ruta: 404). Lo decide el servidor (layout de /clientes/[slug] y cargarSeccion).
+ */
+export const SECCIONES_CLIENTE: readonly SeccionTablero[] = ["resumen", "trafico", "anuncios"];
 
 /** Secciones permitidas a un cliente: al menos una y sin repetir. */
 export const SeccionesPermitidas = z
