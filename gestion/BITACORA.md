@@ -43,3 +43,6 @@ Formato: `AAAA-MM-DD · T-xx · agente · qué se hizo`
 - 2026-11-30 · T-75, T-76, T-77, T-78 · orquestador · Rama feat/vista-cliente subida (commits 9f60beb y 31458be), sin PR; apilada sobre feat/tabla-campanas (#20).
 - 2026-11-30 · T-75..T-78 · orquestador · PR #22 (feat/vista-cliente: 9f60beb, 31458be) a dev.
 - 2026-11-30 · T-80..T-90 · orquestador · PR #23 (feat/indicadores-ga4: bd5dd2d, a4da5d9) a dev, apilado sobre #22. Gate verde, 1015 tests.
+- 2026-11-30 · T-81 (ajuste) · orquestador · PR #25 (refactor/resumen-sin-tasa-conversion: ae6cebe, cd9906f): tasa de conversión fuera del Resumen. #22, #23 y #24 (dev→main) ya mergeados.
+- 2026-12-02 · — · orquestador · Rama feat/trafico-para-clientes, commit 6d04f12 (Tráfico web y Anuncios para clientes; gráficas de Tráfico por periodo). PR #27 a dev.
+- 2026-12-02 · T-91, T-92, T-93, T-94, T-95, T-96, T-97 · orquestador · Tabla por anuncio Meta Ads, miniaturas y enlaces; migraciones 0013-0015; commit 4dac528, PR #28 apilado sobre #27; gate 1112 tests
