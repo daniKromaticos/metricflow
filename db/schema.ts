@@ -131,6 +131,28 @@ export const usuarios = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * Workspaces ADICIONALES de un usuario cliente (DECISIONES 2026-12-04 c). El principal sigue
+ * en usuarios.client_id; aquí van los demás, nunca el principal (lo garantiza lib/admin). Solo
+ * para rol cliente: al cambiar de rol se vacían. Borrar el usuario o el cliente borra la fila.
+ */
+export const usuariosClientes = pgTable(
+  "usuarios_clientes",
+  {
+    usuarioId: uuid("usuario_id")
+      .notNull()
+      .references(() => usuarios.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    ...timestamps,
+  },
+  (t) => [
+    primaryKey({ columns: [t.usuarioId, t.clientId] }),
+    index("usuarios_clientes_cliente").on(t.clientId),
+  ],
+).enableRLS();
+
 // --- Fuentes de datos por cliente ---
 
 export const dataSourceKind = pgEnum("data_source_kind", ["ga4", "algolia", "demo", "meta_ads"]);
@@ -140,7 +162,8 @@ export type DataSourceConfig =
   | { kind: "ga4"; propertyId: string }
   | { kind: "algolia"; appId: string; indexName: string; region: "us" | "de" }
   | { kind: "demo"; escenario: string }
-  // ID numérico de la cuenta publicitaria, sin "act_". El token es de la agencia (env).
+  // ID numérico de la cuenta publicitaria, sin "act_". Token: el de la agencia (env) o, si la
+  // fuente tiene secretId, la credencial propia del cliente en Vault (CredencialMetaCliente).
   | { kind: "meta_ads"; adAccountId: string };
 
 export const dataSources = pgTable(
@@ -169,9 +192,11 @@ export const dataSources = pgTable(
       "data_sources_config_coincide",
       sql`coalesce(${t.config}->>'kind' = ${t.kind}::text, false)`,
     ),
+    // Algolia siempre lleva secreto; Meta Ads, opcional (credencial propia del cliente,
+    // DECISIONES 2026-12-04 b); el resto, nunca.
     check(
-      "data_sources_secreto_solo_algolia",
-      sql`(${t.kind} = 'algolia') = (${t.secretId} IS NOT NULL)`,
+      "data_sources_secreto_por_tipo",
+      sql`CASE ${t.kind} WHEN 'algolia' THEN ${t.secretId} IS NOT NULL WHEN 'meta_ads' THEN true ELSE ${t.secretId} IS NULL END`,
     ),
   ],
 ).enableRLS();

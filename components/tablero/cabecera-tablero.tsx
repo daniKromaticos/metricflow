@@ -24,6 +24,7 @@ export function CabeceraTablero({
   esAgencia,
   tourPendiente = false,
   esCliente = false,
+  variosClientes = false,
 }: {
   cliente: { nombre: string; slug: string; logoVersion: string | null };
   esDemo: boolean;
@@ -36,18 +37,20 @@ export function CabeceraTablero({
   tourPendiente?: boolean;
   /** El usuario es cliente: su tour se marca como visto al cerrarlo. */
   esCliente?: boolean;
+  /** Es un cliente con más de un workspace: puede volver a su cartera («Mis clientes»). */
+  variosClientes?: boolean;
 }) {
   return (
     <header className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
-        {/* Solo la agencia tiene cartera: un cliente tiene un único workspace. */}
-        {esAgencia ? (
+        {/* La agencia tiene cartera; un cliente solo si tiene más de un workspace. */}
+        {esAgencia || variosClientes ? (
           <Link
             href="/"
             className="inline-flex w-fit items-center gap-0.5 text-sm text-muted-foreground hover:text-foreground"
           >
             <ChevronLeft className="size-4" aria-hidden="true" />
-            Clientes
+            {esAgencia ? "Clientes" : "Mis clientes"}
           </Link>
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">

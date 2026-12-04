@@ -28,11 +28,20 @@ const INDICADORES: readonly { grupo: ClaveGrupoResumen; kpi: string }[] = [
  * Tarjeta de un cliente en la cartera: hasta 4 KPI que más se miran, su variación, la
  * tendencia de 12 meses y qué fuentes tiene conectadas. Toda la tarjeta abre el tablero.
  * No calcula nada: todo viene de TableroCliente.
+ *
+ * `soloConectadas` (rol cliente): lista solo las fuentes conectadas, sin las grises de «sin
+ * conectar», y no le pide conectar nada (no puede: Conexiones es de la agencia).
  */
-export function TarjetaCliente({ tablero }: { tablero: TableroCliente }) {
+export function TarjetaCliente({
+  tablero,
+  soloConectadas = false,
+}: {
+  tablero: TableroCliente;
+  soloConectadas?: boolean;
+}) {
   const { cliente, resumen, actualizacion, periodo, esDemo } = tablero;
   const conectadas = FUENTES.filter((f) => actualizacion[f.clave] != null);
-  // Solo los KPI de grupos conectados y con dato (la cartera es de la agencia, no se recorta).
+  // Solo los KPI de grupos conectados y con dato (el tablero ya llega recortado por el servidor según el rol).
   const indicadores = INDICADORES.flatMap(({ grupo, kpi }) => {
     const g = resumen?.grupos.find((x) => x.clave === grupo);
     const k = g?.conectado ? g.kpis.find((x) => x.clave === kpi) : undefined;
@@ -83,7 +92,9 @@ export function TarjetaCliente({ tablero }: { tablero: TableroCliente }) {
       {conectadas.length === 0 ? (
         <div className="flex flex-1 items-center gap-2 p-3 border border-dashed rounded-lg text-muted-foreground text-sm">
           <CircleDashed className="size-4 shrink-0" aria-hidden="true" />
-          Ninguna fuente conectada. Abre el cliente para conectar Analytics o Search Console.
+          {soloConectadas
+            ? "Aún no hay datos para este cliente."
+            : "Ninguna fuente conectada. Abre el cliente para conectar Analytics o Search Console."}
         </div>
       ) : indicadores.length > 0 ? (
         <dl className="gap-x-4 gap-y-3 grid grid-cols-2">
@@ -99,7 +110,7 @@ export function TarjetaCliente({ tablero }: { tablero: TableroCliente }) {
 
       <div className="flex justify-between items-center gap-3 mt-auto pt-3 border-t">
         <ul className="flex flex-wrap gap-x-3 gap-y-1" aria-label="Fuentes">
-          {FUENTES.map((f) => {
+          {(soloConectadas ? conectadas : FUENTES).map((f) => {
             const activa = actualizacion[f.clave] != null;
             return (
               <li

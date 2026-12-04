@@ -196,6 +196,7 @@ function DialogoEditar({
   const [acceso, setAcceso] = useState<ValorAcceso>({
     rol: usuario.rol,
     clienteId: usuario.clienteId,
+    clientesAdicionales: usuario.clientesAdicionales.map((c) => c.id),
   });
   const [error, setError] = useState<string | null>(null);
   const [guardando, iniciar] = useTransition();
@@ -209,7 +210,10 @@ function DialogoEditar({
     setError(null);
     iniciar(async () => {
       const d = validado.datos;
-      const cambios = d.rol === "cliente" ? { rol: d.rol, clienteId: d.clienteId } : { rol: d.rol };
+      const cambios =
+        d.rol === "cliente"
+          ? { rol: d.rol, clienteId: d.clienteId, clientesAdicionales: d.clientesAdicionales }
+          : { rol: d.rol };
       const r = await actualizarUsuarioAccion(usuario.id, cambios);
       if (!r.ok) {
         toast.error(r.mensaje);

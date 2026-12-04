@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { OrigenCredencialMeta } from "@/lib/contracts";
+
 export type TipoErrorMetaAds =
   "credenciales" | "permisos" | "limite" | "formato" | "red" | "desconocido";
 
@@ -20,14 +22,22 @@ type CuerpoError = { error?: { code?: unknown; error_subcode?: unknown } } | nul
  * Traduce una respuesta de error de la Graph API a un ErrorMetaAds. Nunca incluye el texto que
  * devuelve Meta (podría reflejar parámetros de la petición), solo códigos numéricos.
  */
-export function traducirErrorMeta(estado: number, cuerpo: CuerpoError): ErrorMetaAds {
+export function traducirErrorMeta(
+  estado: number,
+  cuerpo: CuerpoError,
+  origen: OrigenCredencialMeta = "agencia",
+): ErrorMetaAds {
+  const deCliente = origen === "cliente";
   const codigo = Number(cuerpo?.error?.code);
   const sub = Number(cuerpo?.error?.error_subcode);
 
   if (codigo === 190 || (estado === 401 && !Number.isFinite(codigo))) {
     return new ErrorMetaAds(
-      "Meta rechazó el token del usuario del sistema (inválido, revocado o caducado). " +
-        "Genera uno nuevo en el Business Manager y actualiza META_SYSTEM_USER_TOKEN.",
+      deCliente
+        ? "El token de Meta de este cliente no es válido o caducó. " +
+            "Pide uno nuevo al cliente y actualízalo en Conexiones."
+        : "Meta rechazó el token del usuario del sistema (inválido, revocado o caducado). " +
+            "Genera uno nuevo en el Business Manager y actualiza META_SYSTEM_USER_TOKEN.",
       "credenciales",
     );
   }
@@ -39,8 +49,11 @@ export function traducirErrorMeta(estado: number, cuerpo: CuerpoError): ErrorMet
   }
   if (codigo === 10 || (codigo >= 200 && codigo <= 299) || estado === 403) {
     return new ErrorMetaAds(
-      "El usuario del sistema de Meta no tiene permiso sobre esta cuenta publicitaria. " +
-        "Asígnala al usuario en el Business Manager con permiso ads_read.",
+      deCliente
+        ? "El token de Meta de este cliente no tiene permiso sobre esta cuenta publicitaria. " +
+            "Pide al cliente que le asigne la cuenta con permiso ads_read."
+        : "El usuario del sistema de Meta no tiene permiso sobre esta cuenta publicitaria. " +
+            "Asígnala al usuario en el Business Manager con permiso ads_read.",
       "permisos",
     );
   }

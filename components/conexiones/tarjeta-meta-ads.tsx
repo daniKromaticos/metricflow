@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import type { EstadoConexionMetaAds } from "@/lib/sources/meta-ads-conexion";
+import { Badge } from "@/components/ui/badge";
+import { ETIQUETA_CREDENCIAL } from "./etiquetas-credencial";
 import { TarjetaConexion, TarjetaConexionCargando } from "./tarjeta-conexion";
 
 /** Estado de la conexión Meta Ads del cliente; el formulario llega como children. */
@@ -24,6 +26,13 @@ export function TarjetaMetaAds({
       conexion={conexion}
       nombreRecurso={nombreCuenta}
       ahora={ahora}
+      insignias={
+        conexion ? (
+          <Badge variant="outline" className="font-normal text-muted-foreground">
+            {ETIQUETA_CREDENCIAL[conexion.credencial]}
+          </Badge>
+        ) : null
+      }
     >
       {children}
     </TarjetaConexion>

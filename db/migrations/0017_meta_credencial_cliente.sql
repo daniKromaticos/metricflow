@@ -1,0 +1,2 @@
+ALTER TABLE "data_sources" DROP CONSTRAINT "data_sources_secreto_solo_algolia";--> statement-breakpoint
+ALTER TABLE "data_sources" ADD CONSTRAINT "data_sources_secreto_por_tipo" CHECK (CASE "data_sources"."kind" WHEN 'algolia' THEN "data_sources"."secret_id" IS NOT NULL WHEN 'meta_ads' THEN true ELSE "data_sources"."secret_id" IS NULL END);

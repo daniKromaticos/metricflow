@@ -2,7 +2,7 @@ import "server-only";
 
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { usuarios } from "@/db/schema";
+import { usuarios, usuariosClientes } from "@/db/schema";
 import type { FilaUsuario } from "./autorizacion";
 import { leerConReintento } from "./reintento";
 
@@ -33,9 +33,14 @@ async function leerCuenta(id: string): Promise<CuentaAcceso> {
     client_id: string | null;
     secciones: string[] | null;
     activo: boolean | null;
+    clientes_adicionales: string[] | null;
   }>(sql`
     select au.email_confirmed_at is not null as email_confirmado,
-           u.id, u.email, u.rol, u.client_id, u.secciones, u.activo
+           u.id, u.email, u.rol, u.client_id, u.secciones, u.activo,
+           array(
+             select uc.client_id::text from ${usuariosClientes} uc
+             where uc.usuario_id = u.id order by uc.client_id
+           ) as clientes_adicionales
     from auth.users au
     left join ${usuarios} u on u.id = au.id
     where au.id = ${id}
@@ -52,6 +57,7 @@ async function leerCuenta(id: string): Promise<CuentaAcceso> {
             email: fila.email,
             rol: fila.rol,
             clientId: fila.client_id,
+            clientesAdicionales: fila.clientes_adicionales ?? [],
             secciones: fila.secciones ?? [],
             activo: fila.activo,
           }

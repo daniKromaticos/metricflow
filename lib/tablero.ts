@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { clientLogos, clients, dataSources, ga4Totales, metaAdsAlcance } from "@/db/schema";
 import {
@@ -17,7 +17,7 @@ import {
   type SeleccionPeriodo,
   type TableroCliente,
 } from "@/lib/contracts";
-import { esAgencia, puedeVerCliente } from "@/lib/auth/autorizacion";
+import { clientesDeUsuario, esAgencia, puedeVerCliente } from "@/lib/auth/autorizacion";
 import { requireUser, type Usuario } from "@/lib/dal";
 import { periodosDeTodosLosPresets, sumarDias, ultimosMeses } from "@/lib/rules/periodos";
 import { construirTablero } from "@/lib/rules/tablero";
@@ -470,6 +470,11 @@ export async function obtenerCabeceraCliente(slug: string): Promise<{
   };
 }
 
+/** inArray con una lista vacía no filtra nada en algunos drivers: un uuid imposible lo evita. */
+function sinVacio(ids: string[]): string[] {
+  return ids.length > 0 ? ids : ["00000000-0000-0000-0000-000000000000"];
+}
+
 /** Clientes activos, por nombre (para /clientes y el selector). */
 export async function listarClientes(): Promise<{ nombre: string; slug: string }[]> {
   const usuario = await requireUser();
@@ -477,9 +482,13 @@ export async function listarClientes(): Promise<{ nombre: string; slug: string }
     .select({ nombre: clients.name, slug: clients.slug })
     .from(clients)
     .where(
-      esAgencia(usuario) || usuario.clienteId === null
+      esAgencia(usuario)
         ? isNull(clients.archivedAt)
-        : and(isNull(clients.archivedAt), eq(clients.id, usuario.clienteId)),
+        : // Un cliente: solo sus workspaces (principal y adicionales). Sin ninguno, nada.
+          and(
+            isNull(clients.archivedAt),
+            inArray(clients.id, sinVacio(clientesDeUsuario(usuario))),
+          ),
     )
     .orderBy(asc(clients.name));
 }

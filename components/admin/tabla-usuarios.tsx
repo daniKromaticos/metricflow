@@ -57,10 +57,22 @@ export function TablaUsuarios({
             <TableCell>
               <Badge variant="outline">{ETIQUETA_ROL[u.rol]}</Badge>
             </TableCell>
-            <TableCell className="max-w-40">
+            <TableCell className="max-w-48">
               <span className="block truncate" title={u.clienteNombre ?? undefined}>
                 {u.clienteNombre ?? "—"}
               </span>
+              {u.clientesAdicionales.length > 0 ? (
+                <span
+                  className="block truncate text-xs text-muted-foreground"
+                  title={u.clientesAdicionales.map((c) => c.nombre).join(", ")}
+                >
+                  <span className="font-medium tabular-nums">+{u.clientesAdicionales.length}</span>
+                  <span className="sr-only">: </span>
+                  <span className="ml-1.5">
+                    {u.clientesAdicionales.map((c) => c.nombre).join(", ")}
+                  </span>
+                </span>
+              ) : null}
             </TableCell>
             <TableCell>
               <span className="inline-flex items-center gap-1.5 text-sm">

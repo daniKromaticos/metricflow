@@ -120,6 +120,20 @@
       "when": 1796410194538,
       "tag": "0016_anuncios_diario",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796415513701,
+      "tag": "0017_meta_credencial_cliente",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796417319081,
+      "tag": "0018_usuarios_varios_clientes",
+      "breakpoints": true
     }
   ]
 }

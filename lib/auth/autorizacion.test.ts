@@ -6,6 +6,7 @@ import {
   esAgencia,
   evaluarSesion,
   type FilaUsuario,
+  clientesDeUsuario,
   puedeVerCliente,
   puedeVerSeccion,
   puedeVerSeccionConectada,
@@ -105,6 +106,7 @@ describe("resolverAcceso y permisos", () => {
       email: "maria@beco.com",
       rol: "cliente",
       clienteId: CLIENTE,
+      clienteIds: [CLIENTE],
       secciones: ["resumen", "trafico", "anuncios"],
     });
     expect(puedeVerCliente(usuario!, CLIENTE)).toBe(true);
@@ -115,6 +117,44 @@ describe("resolverAcceso y permisos", () => {
     expect(puedeVerSeccion(usuario!, "seo")).toBe(false);
     expect(puedeVerSeccion(usuario!, "geo")).toBe(false);
     expect(esAgencia(usuario!)).toBe(false);
+  });
+
+  it("un cliente con workspaces adicionales ve el principal y los adicionales, y nada más", () => {
+    const TERCERO = "33333333-3333-4333-8333-333333333333";
+    const usuario = resolverAcceso(
+      identidad,
+      fila({ clientesAdicionales: [OTRO, CLIENTE, OTRO] }),
+      allowlist,
+    );
+    expect(usuario?.clienteId).toBe(CLIENTE);
+    expect(usuario?.rol === "cliente" && usuario.clienteIds).toEqual([CLIENTE, OTRO]);
+    expect(clientesDeUsuario(usuario!)).toEqual([CLIENTE, OTRO]);
+    expect(puedeVerCliente(usuario!, CLIENTE)).toBe(true);
+    expect(puedeVerCliente(usuario!, OTRO)).toBe(true);
+    expect(puedeVerCliente(usuario!, TERCERO)).toBe(false);
+    expect(esAgencia(usuario!)).toBe(false);
+  });
+
+  it("un Usuario de cliente sin clienteIds (productor previo) solo ve su principal", () => {
+    const usuario = {
+      id: ID,
+      email: "maria@beco.com",
+      rol: "cliente" as const,
+      clienteId: CLIENTE,
+      secciones: ["resumen" as const],
+    };
+    expect(clientesDeUsuario(usuario)).toEqual([CLIENTE]);
+    expect(puedeVerCliente(usuario, OTRO)).toBe(false);
+  });
+
+  it("la agencia no tiene lista de workspaces: clientesDeUsuario devuelve []", () => {
+    const usuario = resolverAcceso(
+      identidad,
+      fila({ rol: "equipo", clientId: null, secciones: [], clientesAdicionales: [OTRO] }),
+      allowlist,
+    );
+    expect(clientesDeUsuario(usuario!)).toEqual([]);
+    expect(puedeVerCliente(usuario!, OTRO)).toBe(true);
   });
 
   it("el equipo de la agencia ve todos los clientes y secciones", () => {

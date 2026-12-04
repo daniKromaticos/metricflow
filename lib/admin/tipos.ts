@@ -10,6 +10,8 @@ export type UsuarioListado = {
   rol: Rol;
   clienteId: string | null;
   clienteNombre: string | null;
+  /** Otros workspaces que ve un usuario cliente (no archivados, por nombre); [] si no es cliente. */
+  clientesAdicionales: { id: string; nombre: string }[];
   secciones: SeccionTablero[];
   estado: EstadoUsuario;
   invitadoPor: string | null;
