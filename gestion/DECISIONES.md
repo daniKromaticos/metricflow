@@ -222,3 +222,16 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Por qué:** el cliente puede ver su tráfico sin recibir cifras que se malinterpretan o generan alarma; el filtro de periodo debe aplicarse también a Tráfico.
 
 **Descartado:** ocultar las métricas solo en la UI según el rol (los datos llegarían igual al navegador; los permisos se deciden en el servidor). Mantener la evolución de 12 meses en Tráfico (contradice el filtro de periodo que el usuario elige).
+
+## 2026-12-04 · Histórico diario por anuncio con ventana móvil de 120 días
+**Decisión:**
+- (a) Tabla meta_ads_anuncios_diario (cliente × día × anuncio con actividad) en una ventana MÓVIL de 120 días hasta ayer: rangos personalizados de hasta 60 días para la tabla por anuncio, más su periodo anterior de igual duración. La sync purga lo anterior a la ventana y vuelve a pedir los últimos 28 días (reatribución de Meta).
+- (b) La cobertura (días realmente pedidos) se persiste en meta_ads_anuncios_diario_cobertura: un día sin filas significa sin actividad, no un hueco.
+- (c) Los nombres de anuncio y de conjunto van en cada fila diaria: los anuncios archivados o eliminados no vuelven en /ads (unos ~60 bytes más por fila; el total estimado es de ~360 B/fila, unos 10–60 MB con 10–30 clientes).
+- (d) En un rango personalizado, el alcance por anuncio es null (la UI muestra "—"): el alcance diario no es sumable y no se consulta a Meta en cada render. Los presets conservan el alcance exacto de meta_ads_anuncios_periodo.
+- (e) Variación por anuncio frente al anterior, calculada en lib/rules desde el diario. Es null si el anterior no está entero en la cobertura (p. ej. preset 90d). El cliente solo recibe la variación de resultados, impresiones, clics en enlace, CTR y compras.
+- (f) Fuera de la ventana o con más de 60 días no hay tabla y se indica el motivo (rango_largo, fuera_de_cobertura, sin_historico_diario, sin_sincronizar).
+
+**Por qué:** filtrar la tabla de anuncios por rangos personalizados y compararla sin que la base crezca sin límite.
+
+**Descartado:** guardar los últimos 60 días de cada anuncio para siempre (crece con cada anuncio nuevo); pedir el alcance a Meta por rango en cada render (latencia y uso del token en la vista); una ventana de 60 días (no permitiría comparar).

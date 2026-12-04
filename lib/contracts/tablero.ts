@@ -449,11 +449,24 @@ export const SeccionAnunciosCompleta = z.object({
    */
   presupuestoVisible: z.boolean().optional(),
   /**
-   * Tabla de anuncios del periodo (máx. 100, gasto desc). Solo existe para los PERIODOS
-   * PREDEFINIDOS: con un rango personalizado va vacía y tablaAnunciosDisponible = false.
+   * Tabla de anuncios del periodo (máx. 100, activas primero y luego gasto desc). Presets:
+   * totales por rango de Meta (alcance exacto). Rango personalizado de hasta
+   * MAX_DIAS_RANGO_ANUNCIOS días dentro de la cobertura del diario por anuncio: suma del
+   * diario (alcance null). Si no se puede: vacía, tablaAnunciosDisponible = false y
+   * motivoSinTablaAnuncios dice por qué.
    */
   tablaAnuncios: z.array(z.lazy(() => FilaAnuncio)).max(100),
   tablaAnunciosDisponible: z.boolean(),
+  /** Solo si tablaAnunciosDisponible = false (DECISIONES 2026-12-04). Ausente = sin motivo. */
+  motivoSinTablaAnuncios: z.lazy(() => MotivoSinTablaAnuncios).optional(),
+  /**
+   * Días cubiertos por el histórico diario por anuncio (para que la UI explique hasta dónde
+   * se puede filtrar). Ausente o null = sin histórico diario.
+   */
+  coberturaAnunciosDiario: z
+    .object({ desde: fecha, hasta: fecha })
+    .nullable()
+    .optional(),
 });
 export type SeccionAnunciosCompleta = z.infer<typeof SeccionAnunciosCompleta>;
 
@@ -493,6 +506,12 @@ export const SeccionAnuncios = SeccionAnunciosCompleta.extend({
           compras: true,
           valorCompras: true,
           roas: true,
+        }).extend({
+          /** Agencia: VariacionAnuncio. Cliente: VariacionAnuncioCliente (sin inversión). */
+          variacion: z
+            .union([VariacionAnuncio, VariacionAnuncioCliente])
+            .nullable()
+            .optional(),
         }),
       ),
     )
@@ -601,14 +620,68 @@ export const FilaAnuncio = z.object({
   costePorResultado: noNegativo.nullable(),
   gasto: noNegativo,
   impresiones: noNegativo,
-  alcance: noNegativo,
+  /**
+   * Alcance exacto del anuncio en el rango (presets). null en un rango personalizado: el
+   * alcance diario NO es sumable y no hay total por rango (la UI muestra "—").
+   */
+  alcance: noNegativo.nullable(),
   clicsEnlace: noNegativo,
   ctr: noNegativo.nullable(),
   compras: noNegativo,
   valorCompras: noNegativo,
   roas: noNegativo.nullable(),
+  /**
+   * Variación frente al periodo anterior, calculada con el diario por anuncio. null si el
+   * periodo anterior no está entero dentro de la cobertura del diario (p. ej. preset 90d).
+   * Opcional para productores previos (ausente = null).
+   */
+  variacion: z.lazy(() => VariacionAnuncio).nullable().optional(),
 });
 export type FilaAnuncio = z.infer<typeof FilaAnuncio>;
+
+/**
+ * Variación relativa de un anuncio frente al periodo anterior, misma fórmula que Kpi:
+ * (actual − anterior) / anterior; null si el anterior es 0 o el ratio no existe en algún lado
+ * (p. ej. un anuncio que no tuvo actividad en el anterior: todo null). Para los ratios (ctr,
+ * costePorResultado, roas) se compara el ratio de cada periodo.
+ */
+export const VariacionAnuncio = z.object({
+  resultados: z.number().finite().nullable(),
+  costePorResultado: z.number().finite().nullable(),
+  gasto: z.number().finite().nullable(),
+  impresiones: z.number().finite().nullable(),
+  clicsEnlace: z.number().finite().nullable(),
+  ctr: z.number().finite().nullable(),
+  compras: z.number().finite().nullable(),
+  valorCompras: z.number().finite().nullable(),
+  roas: z.number().finite().nullable(),
+});
+export type VariacionAnuncio = z.infer<typeof VariacionAnuncio>;
+
+/** Variación visible para el rol cliente: sin inversión (gasto, coste, valor, ROAS). */
+export const VariacionAnuncioCliente = VariacionAnuncio.pick({
+  resultados: true,
+  impresiones: true,
+  clicsEnlace: true,
+  ctr: true,
+  compras: true,
+});
+export type VariacionAnuncioCliente = z.infer<typeof VariacionAnuncioCliente>;
+
+/**
+ * Por qué no hay tabla de anuncios en el periodo elegido:
+ * - `rango_largo`: rango personalizado de más de MAX_DIAS_RANGO_ANUNCIOS días;
+ * - `fuera_de_cobertura`: el rango no cae entero dentro de coberturaAnunciosDiario;
+ * - `sin_historico_diario`: aún no hay diario por anuncio (falta re-sincronizar Meta);
+ * - `sin_sincronizar`: preset cuyo rango no se pidió a Meta en la última sync.
+ */
+export const MotivoSinTablaAnuncios = z.enum([
+  "rango_largo",
+  "fuera_de_cobertura",
+  "sin_historico_diario",
+  "sin_sincronizar",
+]);
+export type MotivoSinTablaAnuncios = z.infer<typeof MotivoSinTablaAnuncios>;
 
 /**
  * Fila de anuncio para el rol cliente (DECISIONES 2026-12-02): solo anuncios ACTIVOS, sin datos
@@ -630,7 +703,11 @@ export const FilaAnuncioCliente = FilaAnuncio.pick({
   clicsEnlace: true,
   ctr: true,
   compras: true,
-}).extend({ resultados: noNegativo.optional() });
+}).extend({
+  resultados: noNegativo.optional(),
+  /** Variación sin inversión. Ausente o null = sin comparación. */
+  variacion: VariacionAnuncioCliente.nullable().optional(),
+});
 export type FilaAnuncioCliente = z.infer<typeof FilaAnuncioCliente>;
 
 // ---------- Tablero completo ----------

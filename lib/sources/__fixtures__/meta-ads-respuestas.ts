@@ -326,3 +326,59 @@ export const anunciosGrandes = {
     { id: "120300000000002", creative: { thumbnail_url: MINIATURA_GRANDE } },
   ],
 };
+
+/** Insights level=ad con time_increment=1: página 1 de un tramo de 7 días (con paging.next). */
+export const anunciosDiarioPagina1 = {
+  data: [
+    {
+      date_start: "2026-11-20",
+      date_stop: "2026-11-20",
+      ad_id: "120300000000001",
+      ad_name: "Video | Oferta",
+      adset_name: "Conjunto Amplio",
+      campaign_id: "120200000000010",
+      spend: "12.50",
+      impressions: "1200",
+      reach: "900",
+      inline_link_clicks: "30",
+      clicks: "45",
+      actions: [{ action_type: "offsite_conversion.fb_pixel_purchase", value: "1" }],
+      action_values: [{ action_type: "offsite_conversion.fb_pixel_purchase", value: "49.9" }],
+      results: [{ indicator: "actions:purchase", values: [{ value: "1" }] }],
+    },
+    // Sin impresiones ni gasto: se omite.
+    {
+      date_start: "2026-11-20",
+      date_stop: "2026-11-20",
+      ad_id: "120300000000002",
+      ad_name: "Estático",
+      adset_name: "Conjunto Amplio",
+      campaign_id: "120200000000010",
+      spend: "0",
+      impressions: "0",
+    },
+  ],
+  paging: {
+    cursors: { after: "d2" },
+    next: "https://graph.facebook.com/v26.0/act_1234567890/insights?level=ad&time_increment=1&time_range=%7B%22since%22%3A%222026-11-15%22%2C%22until%22%3A%222026-11-21%22%7D&after=d2&limit=500",
+  },
+};
+/** Página 2: un día posterior del mismo anuncio y un anuncio sin ad_id (se descarta). */
+export const anunciosDiarioPagina2 = {
+  data: [
+    {
+      date_start: "2026-11-21",
+      date_stop: "2026-11-21",
+      ad_id: "120300000000001",
+      ad_name: "Video | Oferta",
+      adset_name: "Conjunto Amplio",
+      campaign_id: "120200000000010",
+      spend: "8",
+      impressions: "700",
+      reach: "600",
+      inline_link_clicks: "10",
+      clicks: "15",
+    },
+    { date_start: "2026-11-21", campaign_id: "120200000000010", spend: "3", impressions: "50" },
+  ],
+};

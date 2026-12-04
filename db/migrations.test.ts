@@ -83,6 +83,8 @@ describe("seguridad", () => {
         "meta_ads_alcance",
         "meta_ads_alcance_campana",
         "meta_ads_anuncios",
+        "meta_ads_anuncios_diario",
+        "meta_ads_anuncios_diario_cobertura",
         "meta_ads_anuncios_periodo",
         "meta_ads_campaigns",
         "meta_ads_daily",

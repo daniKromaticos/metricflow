@@ -6,11 +6,13 @@ import {
   metaAdsAlcance,
   metaAdsAlcanceCampana,
   metaAdsAnuncios,
+  metaAdsAnunciosDiario,
+  metaAdsAnunciosDiarioCobertura,
   metaAdsAnunciosPeriodo,
   metaAdsCampaigns,
   metaAdsDaily,
 } from "@/db/schema";
-import type { FuenteMetaAds } from "@/lib/contracts";
+import { DIAS_HISTORICO_ANUNCIOS, type FuenteMetaAds, type RangoFechas } from "@/lib/contracts";
 import { hoyEnZona, ultimosMeses } from "@/lib/rules/periodos";
 import { type BaseDeDatos } from "./ga4-sync";
 import type { FuenteMetaAdsExtendida } from "./meta-ads";
@@ -24,6 +26,37 @@ export const DIAS_PRIMERA_SINCRONIZACION = 90;
 /** Meta reatribuye conversiones hasta 28 días después: se vuelve a pedir ese margen. */
 export const DIAS_SOLAPE = 28;
 const TAMANO_LOTE = 1000;
+
+const aFechaIso = (d: Date) => d.toISOString().slice(0, 10);
+const restarDias = (d: Date, dias: number) => new Date(d.getTime() - dias * 86_400_000);
+const fechaUtc = (iso: string) => new Date(`${iso}T00:00:00Z`);
+
+/**
+ * Rango del diario por anuncio que hay que pedir a Meta. La ventana móvil es
+ * [ayer − (DIAS_HISTORICO_ANUNCIOS − 1), ayer]. Se pide entera si no hay cobertura guardada, si
+ * esta no llega al inicio de la ventana o si quedaría un hueco entre su fin y el solape; si no,
+ * solo desde el solape (Meta reatribuye DIAS_SOLAPE días) hasta ayer. Así la cobertura que se
+ * guarda ({inicio de la ventana, ayer}) solo afirma días que se pidieron alguna vez.
+ */
+export function rangoDiarioAnuncios(
+  ayer: string,
+  cobertura: RangoFechas | null,
+): { ventana: RangoFechas; pedido: RangoFechas } {
+  const ventana = {
+    desde: aFechaIso(restarDias(fechaUtc(ayer), DIAS_HISTORICO_ANUNCIOS - 1)),
+    hasta: ayer,
+  };
+  if (!cobertura || cobertura.desde > ventana.desde || cobertura.hasta < ventana.desde) {
+    return { ventana, pedido: ventana };
+  }
+  const solape = aFechaIso(restarDias(fechaUtc(cobertura.hasta), DIAS_SOLAPE - 1));
+  const desde = solape > ventana.desde ? solape : ventana.desde;
+  // Hueco entre el fin de la cobertura y el inicio de lo pedido: se pide la ventana entera.
+  if (desde > aFechaIso(new Date(fechaUtc(cobertura.hasta).getTime() + 86_400_000))) {
+    return { ventana, pedido: ventana };
+  }
+  return { ventana, pedido: { desde: desde < ayer ? desde : ayer, hasta: ayer } };
+}
 
 export type ResultadoSincronizacionMetaAds = {
   desde: string;
@@ -67,9 +100,6 @@ export async function bloquearMetaAdsCliente(
 ): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"meta_ads:" + clientId}))`);
 }
-
-const aFechaIso = (d: Date) => d.toISOString().slice(0, 10);
-const restarDias = (d: Date, dias: number) => new Date(d.getTime() - dias * 86_400_000);
 
 /**
  * Descarga de Meta el rango pendiente de un cliente y lo guarda en meta_ads_daily y
@@ -128,6 +158,17 @@ export async function sincronizarMetaAds(opciones: {
       .from(metaAdsAlcance)
       .where(and(eq(metaAdsAlcance.clientId, clientId), eq(metaAdsAlcance.tipo, "historico")))
       .limit(1);
+    // Diario por anuncio: ventana móvil hasta ayer y lo que hay que pedir según la cobertura guardada.
+    const ayer = aFechaIso(restarDias(fechaUtc(hasta), 1));
+    const [coberturaGuardada] = await baseDeDatos
+      .select({
+        desde: metaAdsAnunciosDiarioCobertura.desde,
+        hasta: metaAdsAnunciosDiarioCobertura.hasta,
+      })
+      .from(metaAdsAnunciosDiarioCobertura)
+      .where(eq(metaAdsAnunciosDiarioCobertura.clientId, clientId))
+      .limit(1);
+    const { ventana, pedido } = rangoDiarioAnuncios(ayer, coberturaGuardada ?? null);
     const rellenar = !historicoGuardado || historicoGuardado.desde > inicioHistorico;
     const desde = menor(
       rellenar
@@ -160,7 +201,15 @@ export async function sincronizarMetaAds(opciones: {
         desde,
         hasta,
       })),
+      rangoAnunciosDiario: pedido,
     });
+    // Nunca se guarda una cobertura que no se pidió.
+    if (
+      snapshot.coberturaAnunciosDiario?.desde !== pedido.desde ||
+      snapshot.coberturaAnunciosDiario.hasta !== pedido.hasta
+    ) {
+      throw new ErrorMetaAds("Meta no devolvió el diario por anuncio del rango pedido.", "formato");
+    }
     const alcanceDe = (r: { desde: string; hasta: string }) => {
       const e = snapshot.alcancePorRango.find((x) => x.desde === r.desde && x.hasta === r.hasta);
       if (!e) {
@@ -215,6 +264,25 @@ export async function sincronizarMetaAds(opciones: {
         );
       }
 
+      const [coberturaVigente] = await tx
+        .select({
+          desde: metaAdsAnunciosDiarioCobertura.desde,
+          hasta: metaAdsAnunciosDiarioCobertura.hasta,
+        })
+        .from(metaAdsAnunciosDiarioCobertura)
+        .where(eq(metaAdsAnunciosDiarioCobertura.clientId, clientId))
+        .limit(1)
+        .for("update");
+      if (
+        coberturaVigente?.desde !== coberturaGuardada?.desde ||
+        coberturaVigente?.hasta !== coberturaGuardada?.hasta
+      ) {
+        throw new ErrorMetaAds(
+          "Los datos de Meta Ads cambiaron durante la sincronización; vuelve a intentarlo.",
+          "desconocido",
+        );
+      }
+
       await tx
         .delete(metaAdsDaily)
         .where(
@@ -253,6 +321,52 @@ export async function sincronizarMetaAds(opciones: {
       for (let i = 0; i < filas.length; i += TAMANO_LOTE) {
         await tx.insert(metaAdsDaily).values(filas.slice(i, i + TAMANO_LOTE));
       }
+
+      // Diario por anuncio: se borra lo pedido (se reemplaza) y lo anterior a la ventana (purga).
+      await tx
+        .delete(metaAdsAnunciosDiario)
+        .where(
+          and(
+            eq(metaAdsAnunciosDiario.clientId, clientId),
+            or(
+              and(
+                gte(metaAdsAnunciosDiario.date, pedido.desde),
+                lte(metaAdsAnunciosDiario.date, pedido.hasta),
+              ),
+              lt(metaAdsAnunciosDiario.date, ventana.desde),
+            ),
+          ),
+        );
+      const diario = snapshot.anunciosDiario
+        .filter((a) => a.fecha >= pedido.desde && a.fecha <= pedido.hasta)
+        .map((a) => ({
+          clientId,
+          date: a.fecha,
+          adId: a.anuncioId,
+          adName: a.anuncio,
+          adsetName: a.conjunto,
+          campaignId: a.campanaId,
+          spend: a.gasto,
+          impressions: a.impresiones,
+          reach: a.alcance,
+          linkClicks: a.clicsEnlace,
+          clicks: a.clics,
+          purchases: a.compras,
+          purchaseValue: a.valorCompras,
+          results: a.resultados,
+          resultIndicator: a.tipoResultado,
+          syncedAt: ahora,
+        }));
+      for (let i = 0; i < diario.length; i += TAMANO_LOTE) {
+        await tx.insert(metaAdsAnunciosDiario).values(diario.slice(i, i + TAMANO_LOTE));
+      }
+      await tx
+        .insert(metaAdsAnunciosDiarioCobertura)
+        .values({ clientId, desde: ventana.desde, hasta: ventana.hasta, syncedAt: ahora })
+        .onConflictDoUpdate({
+          target: metaAdsAnunciosDiarioCobertura.clientId,
+          set: { desde: ventana.desde, hasta: ventana.hasta, syncedAt: ahora },
+        });
 
       await tx.delete(metaAdsAlcance).where(eq(metaAdsAlcance.clientId, clientId));
       await tx.insert(metaAdsAlcance).values(

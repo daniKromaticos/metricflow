@@ -450,6 +450,61 @@ export const metaAdsAnuncios = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * Histórico diario por anuncio (DECISIONES 2026-12-04): una fila por cliente × día × anuncio
+ * con actividad, en una ventana móvil de DIAS_HISTORICO_ANUNCIOS (120) días hasta ayer. La
+ * sync purga los días anteriores a la ventana. Los nombres van en la fila: los anuncios
+ * archivados no vuelven en /ads. Alcance del día: NO sumable.
+ */
+export const metaAdsAnunciosDiario = pgTable(
+  "meta_ads_anuncios_diario",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    adId: text("ad_id").notNull(),
+    adName: text("ad_name").notNull(),
+    adsetName: text("adset_name").notNull(),
+    campaignId: text("campaign_id").notNull(),
+    spend: numeric("spend", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    impressions: integer("impressions").notNull(),
+    reach: integer("reach").notNull(),
+    linkClicks: integer("link_clicks").notNull(),
+    clicks: integer("clicks").notNull(),
+    purchases: numeric("purchases", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    purchaseValue: numeric("purchase_value", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    results: numeric("results", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    resultIndicator: text("result_indicator").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.date, t.adId] }),
+    check(
+      "meta_ads_anuncios_diario_no_negativo",
+      sql`${t.spend} >= 0 AND ${t.impressions} >= 0 AND ${t.reach} >= 0 AND ${t.linkClicks} >= 0 AND ${t.clicks} >= 0 AND ${t.purchases} >= 0 AND ${t.purchaseValue} >= 0 AND ${t.results} >= 0`,
+    ),
+    check("meta_ads_anuncios_diario_indicador", sql`length(${t.resultIndicator}) <= 200`),
+  ],
+).enableRLS();
+
+/**
+ * Días cubiertos por meta_ads_anuncios_diario para cada cliente (todos los días del rango se
+ * pidieron a Meta: un día sin filas = sin actividad). Sin fila = sin histórico diario.
+ */
+export const metaAdsAnunciosDiarioCobertura = pgTable(
+  "meta_ads_anuncios_diario_cobertura",
+  {
+    clientId: uuid("client_id")
+      .primaryKey()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    desde: date("desde").notNull(),
+    hasta: date("hasta").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [check("meta_ads_anuncios_diario_cobertura_rango", sql`${t.desde} <= ${t.hasta}`)],
+).enableRLS();
+
 // --- Reportes generados por IA ---
 
 export const reportStatus = pgEnum("report_status", ["pending", "completed", "failed"]);

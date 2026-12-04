@@ -98,6 +98,8 @@ const metaAds: MetaAdsSnapshot = {
   alcancePorCampana: [],
   anunciosPorRango: [],
   anuncios: [],
+  anunciosDiario: [],
+  coberturaAnunciosDiario: null,
   obtenidoEn: OBTENIDO,
 };
 

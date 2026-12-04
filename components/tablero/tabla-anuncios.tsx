@@ -10,8 +10,11 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import { formatearEntero, formatearMoneda, formatearPorcentaje } from "./formato";
 import { ESTADOS, Estado } from "./tabla-campanas";
+import { Variacion } from "./variacion";
 
 const SIN_VALOR = "—";
+const AVISO_ALCANCE =
+  "El alcance no se puede sumar por días; solo está disponible en los periodos predefinidos";
 
 /** Fila tal como llega: completa para la agencia, reducida (FilaAnuncioCliente) para el cliente. */
 export type FilaTablaAnuncios = SeccionAnuncios["tablaAnuncios"][number];
@@ -46,6 +49,14 @@ const COLUMNAS: { clave: ClaveMetrica; titulo: string }[] = [
 const FIJA_ANUNCIO = "sticky left-0 w-[22rem] min-w-[22rem] max-w-[22rem]";
 const SOMBRA_FIJA = "shadow-[inset_-1px_0_0_var(--border)]";
 
+type Variaciones = Partial<Record<ClaveMetrica, number | null>>;
+
+/** Variación de la fila para una columna (la agencia trae más claves que el cliente). */
+function variacionDe(f: FilaTablaAnuncios, clave: ClaveMetrica): number | null {
+  const v = f.variacion as Variaciones | null | undefined;
+  return v?.[clave] ?? null;
+}
+
 function valorOrden(f: FilaTablaAnuncios, clave: ClaveOrden): number | string | null {
   switch (clave) {
     case "anuncio":
@@ -70,7 +81,17 @@ function comparar(a: number | string | null, b: number | string | null, dir: Dir
   return dir === "asc" ? base : -base;
 }
 
-function Cifra({ principal, debajo }: { principal: ReactNode; debajo?: ReactNode }) {
+function Cifra({
+  principal,
+  debajo,
+  variacion = null,
+  mejorSiBaja = false,
+}: {
+  principal: ReactNode;
+  debajo?: ReactNode;
+  variacion?: number | null;
+  mejorSiBaja?: boolean;
+}) {
   return (
     <div className="flex flex-col items-end leading-tight">
       <span className="tabular-nums">{principal}</span>
@@ -79,7 +100,24 @@ function Cifra({ principal, debajo }: { principal: ReactNode; debajo?: ReactNode
           {debajo}
         </span>
       ) : null}
+      {variacion !== null ? (
+        <Variacion
+          variacion={variacion}
+          mejorSiBaja={mejorSiBaja}
+          className="mt-0.5 text-xs [&_svg]:size-3"
+        />
+      ) : null}
     </div>
+  );
+}
+
+/** Alcance sin dato (rango personalizado): guion con la explicación accesible. */
+function AlcanceNoDisponible() {
+  return (
+    <span title={AVISO_ALCANCE}>
+      <span aria-hidden>{SIN_VALOR}</span>
+      <span className="sr-only">{AVISO_ALCANCE}</span>
+    </span>
   );
 }
 
@@ -185,7 +223,10 @@ function DetalleAnuncio({ f, moneda }: { f: FilaTablaAnuncios; moneda: string })
     detalles.push([f.resultado.etiqueta, formatearEntero(f.resultados)]);
   if (f.gasto !== undefined) detalles.push(["Importe gastado", formatearMoneda(f.gasto, moneda)]);
   detalles.push(["Impresiones", formatearEntero(f.impresiones)]);
-  detalles.push(["Alcance", formatearEntero(f.alcance)]);
+  detalles.push([
+    "Alcance",
+    f.alcance === null ? <AlcanceNoDisponible key="a" /> : formatearEntero(f.alcance),
+  ]);
   detalles.push(["Clics en el enlace", formatearEntero(f.clicsEnlace)]);
   if (f.ctr !== undefined)
     detalles.push(["CTR", f.ctr === null ? SIN_VALOR : formatearPorcentaje(f.ctr)]);
@@ -295,10 +336,6 @@ export function TablaAnuncios({
     );
 
   const dinero = (n: number) => formatearMoneda(n, moneda);
-  const pct = (n: number | null | undefined) =>
-    n === null || n === undefined ? SIN_VALOR : formatearPorcentaje(n);
-  const ent = (n: number | null | undefined) =>
-    n === null || n === undefined ? SIN_VALOR : formatearEntero(n);
 
   function cabecera(clave: ClaveOrden, titulo: string, derecha: boolean, extra: string) {
     const activa = orden?.clave === clave;
@@ -331,81 +368,104 @@ export function TablaAnuncios({
   }
 
   function celda(f: FilaTablaAnuncios, clave: ClaveMetrica): ReactNode {
+    const variacion = variacionDe(f, clave);
+    const mejorSiBaja = clave === "costePorResultado";
+    const conVariacion = (principal: ReactNode, debajo?: ReactNode) => (
+      <Cifra
+        principal={principal}
+        debajo={debajo}
+        variacion={variacion}
+        mejorSiBaja={mejorSiBaja}
+      />
+    );
     switch (clave) {
       case "resultados":
-        return f.resultado && f.resultados !== undefined ? (
-          <Cifra principal={formatearEntero(f.resultados)} debajo={f.resultado.etiqueta} />
-        ) : (
-          SIN_VALOR
-        );
+        return f.resultado && f.resultados !== undefined
+          ? conVariacion(formatearEntero(f.resultados), f.resultado.etiqueta)
+          : SIN_VALOR;
       case "costePorResultado":
-        return f.resultado && f.costePorResultado != null ? (
-          <Cifra principal={dinero(f.costePorResultado)} debajo={f.resultado.etiquetaCoste} />
-        ) : (
-          SIN_VALOR
-        );
+        return f.resultado && f.costePorResultado != null
+          ? conVariacion(dinero(f.costePorResultado), f.resultado.etiquetaCoste)
+          : SIN_VALOR;
       case "gasto":
-        return f.gasto === undefined ? SIN_VALOR : dinero(f.gasto);
+        return f.gasto === undefined ? SIN_VALOR : conVariacion(dinero(f.gasto));
       case "ctr":
-        return pct(f.ctr);
+        return f.ctr == null ? SIN_VALOR : conVariacion(formatearPorcentaje(f.ctr));
       case "valorCompras":
-        return f.valorCompras === undefined ? SIN_VALOR : dinero(f.valorCompras);
+        return f.valorCompras === undefined ? SIN_VALOR : conVariacion(dinero(f.valorCompras));
       case "roas":
-        return f.roas == null ? SIN_VALOR : `${f.roas.toFixed(2).replace(".", ",")}x`;
+        return f.roas == null ? SIN_VALOR : conVariacion(`${f.roas.toFixed(2).replace(".", ",")}x`);
+      case "alcance":
+        return f.alcance === null ? (
+          <AlcanceNoDisponible />
+        ) : (
+          conVariacion(formatearEntero(f.alcance))
+        );
       default:
-        return ent(f[clave]);
+        return f[clave] == null ? SIN_VALOR : conVariacion(formatearEntero(f[clave]));
     }
   }
 
+  const hayVariacion = recibidas.some((f) =>
+    columnas.some((c) => variacionDe(f, c.clave) !== null),
+  );
+
   return (
-    <div
-      data-slot="tabla-anuncios"
-      className="relative max-h-[34rem] w-full overflow-auto rounded-md border"
-    >
-      <table className="w-max min-w-full border-separate border-spacing-0 text-sm">
-        <caption className="sr-only">
-          Anuncios de Meta Ads del periodo. Pulsa una cabecera para ordenar.
-        </caption>
-        <thead>
-          <tr>
-            {cabecera("anuncio", "Anuncio", false, cn(FIJA_ANUNCIO, SOMBRA_FIJA, "z-30"))}
-            {hayEstado ? cabecera("estado", "Estado", false, "z-20") : null}
-            {columnas.map((c) => cabecera(c.clave, c.titulo, true, "z-20"))}
-          </tr>
-        </thead>
-        <tbody>
-          {filas.map((f) => {
-            const contexto = [f.conjunto, f.campana].filter(Boolean).join(" · ");
-            return (
-              <tr key={f.anuncioId} className="group">
-                <th
-                  scope="row"
-                  className={cn(
-                    FIJA_ANUNCIO,
-                    SOMBRA_FIJA,
-                    "z-10 border-b bg-card px-3 py-2.5 text-left font-medium group-hover:bg-muted",
-                  )}
-                >
-                  <TarjetaAnuncio f={f} moneda={moneda} contexto={contexto} />
-                </th>
-                {hayEstado ? (
-                  <td className="border-b px-3 py-2.5 align-middle whitespace-nowrap group-hover:bg-muted">
-                    <Estado estado={f.estado ?? null} />
-                  </td>
-                ) : null}
-                {columnas.map((col) => (
-                  <td
-                    key={col.clave}
-                    className="border-b px-3 py-2.5 text-right align-middle whitespace-nowrap group-hover:bg-muted"
+    <div className="flex flex-col gap-2">
+      {hayVariacion ? (
+        <p data-slot="leyenda-variacion" className="text-xs text-muted-foreground">
+          Variación vs. periodo anterior
+        </p>
+      ) : null}
+      <div
+        data-slot="tabla-anuncios"
+        className="relative max-h-[34rem] w-full overflow-auto rounded-md border"
+      >
+        <table className="w-max min-w-full border-separate border-spacing-0 text-sm">
+          <caption className="sr-only">
+            Anuncios de Meta Ads del periodo. Pulsa una cabecera para ordenar.
+          </caption>
+          <thead>
+            <tr>
+              {cabecera("anuncio", "Anuncio", false, cn(FIJA_ANUNCIO, SOMBRA_FIJA, "z-30"))}
+              {hayEstado ? cabecera("estado", "Estado", false, "z-20") : null}
+              {columnas.map((c) => cabecera(c.clave, c.titulo, true, "z-20"))}
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((f) => {
+              const contexto = [f.conjunto, f.campana].filter(Boolean).join(" · ");
+              return (
+                <tr key={f.anuncioId} className="group">
+                  <th
+                    scope="row"
+                    className={cn(
+                      FIJA_ANUNCIO,
+                      SOMBRA_FIJA,
+                      "z-10 border-b bg-card px-3 py-2.5 text-left font-medium group-hover:bg-muted",
+                    )}
                   >
-                    {celda(f, col.clave)}
-                  </td>
-                ))}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                    <TarjetaAnuncio f={f} moneda={moneda} contexto={contexto} />
+                  </th>
+                  {hayEstado ? (
+                    <td className="border-b px-3 py-2.5 align-middle whitespace-nowrap group-hover:bg-muted">
+                      <Estado estado={f.estado ?? null} />
+                    </td>
+                  ) : null}
+                  {columnas.map((col) => (
+                    <td
+                      key={col.clave}
+                      className="border-b px-3 py-2.5 text-right align-middle whitespace-nowrap group-hover:bg-muted"
+                    >
+                      {celda(f, col.clave)}
+                    </td>
+                  ))}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   MetaAdsSnapshot,
   type MetaAlcanceCampana,
   type MetaAnuncio,
+  type MetaAnuncioDiario,
   UrlPublicacionMeta,
   type MetaAnuncioPeriodo,
   type MetaCampana,
@@ -73,6 +74,11 @@ const TIEMPO_MAX_MS = 30_000;
 const MAX_PAGINAS = 50;
 /** El insights diario se pide en tramos de este tamaño para no exceder el límite de datos de Meta. */
 export const DIAS_POR_TRAMO = 90;
+/**
+ * El diario por anuncio (level=ad, time_increment=1) es mucho más pesado que el de campañas:
+ * se pide en tramos de 7 días para no exceder el límite de datos de Meta.
+ */
+export const DIAS_POR_TRAMO_ANUNCIOS = 7;
 const MS_DIA = 86_400_000;
 
 const ACCION_COMPRA = "purchase";
@@ -240,6 +246,24 @@ export function mapearAnuncioPeriodo(
     campanaId: f.campaign_id,
     desde,
     hasta,
+    ...m,
+  };
+}
+
+/** Fila de un anuncio en un día; null si no tuvo impresiones ni gasto o falta algún id (se omite). */
+export function mapearAnuncioDiario(f: FilaInsights): MetaAnuncioDiario | null {
+  if (!f.ad_id || !f.campaign_id || !f.date_start) {
+    console.warn("[meta-ads] fila diaria de anuncio sin ad_id, campaign_id o fecha descartada");
+    return null;
+  }
+  const m = metricasComunes(f);
+  if (m.impresiones === 0 && m.gasto === 0) return null;
+  return {
+    fecha: f.date_start,
+    anuncioId: f.ad_id,
+    anuncio: f.ad_name ?? "",
+    conjunto: f.adset_name ?? "",
+    campanaId: f.campaign_id,
     ...m,
   };
 }
@@ -499,6 +523,42 @@ export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
     return [...porAnuncio.values()];
   }
 
+  /**
+   * Diario por anuncio de un rango (level=ad, time_increment=1), en tramos de 7 días con
+   * paginación. Omite los días sin actividad; una misma (fecha, anuncio) solo cuenta una vez.
+   */
+  async function anunciosDiarioDe(
+    cuenta: string,
+    desde: string,
+    hasta: string,
+    limitar: <T>(tarea: () => Promise<T>) => Promise<T>,
+  ): Promise<MetaAnuncioDiario[]> {
+    const porTramo = await Promise.all(
+      partirRango(desde, hasta, DIAS_POR_TRAMO_ANUNCIOS).map((t) =>
+        limitar(() =>
+          pedirTodo<FilaInsights>(
+            construir(`/act_${cuenta}/insights`, {
+              level: "ad",
+              time_increment: "1",
+              fields:
+                "ad_id,ad_name,adset_name,campaign_id,spend,impressions,reach,inline_link_clicks,clicks,actions,action_values,results",
+              time_range: rango(t.desde, t.hasta),
+              limit: "500",
+            }),
+          ),
+        ),
+      ),
+    );
+    const porClave = new Map<string, MetaAnuncioDiario>();
+    for (const f of porTramo.flat()) {
+      const a = mapearAnuncioDiario(f);
+      if (a && !porClave.has(`${a.fecha}|${a.anuncioId}`)) {
+        porClave.set(`${a.fecha}|${a.anuncioId}`, a);
+      }
+    }
+    return [...porClave.values()];
+  }
+
   /** Datos de los anuncios por lotes de 50 ids (`?ids=` está obsoleto). Los que Meta no devuelve quedan fuera. */
   async function datosDeAnuncios(
     cuenta: string,
@@ -609,62 +669,79 @@ export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
       // Un solo limitador para el alcance de cuenta y el de campañas.
       const limitarAlcance = crearLimitador(CONCURRENCIA_ALCANCE);
       try {
-        const [cuentaInfo, filasInsights, alcances, campanasMeta, alcancesCampana, anunciosRangos] =
-          await Promise.all([
-            pedir<{ currency?: string; timezone_name?: string }>(
-              construir(`/act_${cuenta}`, { fields: "currency,timezone_name" }),
+        const rangoDiario = consulta.rangoAnunciosDiario;
+        const [
+          cuentaInfo,
+          filasInsights,
+          alcances,
+          campanasMeta,
+          alcancesCampana,
+          anunciosRangos,
+          anunciosDiario,
+        ] = await Promise.all([
+          pedir<{ currency?: string; timezone_name?: string }>(
+            construir(`/act_${cuenta}`, { fields: "currency,timezone_name" }),
+          ),
+          // Secuencial: tramos de 90 días para no pedir demasiado a Meta de una vez.
+          (async () => {
+            const filas: FilaInsights[] = [];
+            for (const t of partirRango(consulta.desde, consulta.hasta)) {
+              filas.push(
+                ...(await pedirTodo<FilaInsights>(
+                  construir(`/act_${cuenta}/insights`, {
+                    level: "campaign",
+                    time_increment: "1",
+                    time_range: rango(t.desde, t.hasta),
+                    fields:
+                      "campaign_id,campaign_name,objective,spend,impressions,reach,inline_link_clicks,actions,action_values,clicks,instagram_profile_visits,results",
+                    limit: "500",
+                  }),
+                )),
+              );
+            }
+            return filas;
+          })(),
+          // Sin repetir: no se pide dos veces el mismo desde/hasta.
+          Promise.all(
+            rangosUnicos([
+              { desde: consulta.desde, hasta: consulta.hasta },
+              ...consulta.rangosAlcance,
+            ]).map((r) =>
+              limitarAlcance(async () => ({
+                desde: r.desde,
+                hasta: r.hasta,
+                alcance: await alcanceDe(cuenta, r.desde, r.hasta),
+              })),
             ),
-            // Secuencial: tramos de 90 días para no pedir demasiado a Meta de una vez.
-            (async () => {
-              const filas: FilaInsights[] = [];
-              for (const t of partirRango(consulta.desde, consulta.hasta)) {
-                filas.push(
-                  ...(await pedirTodo<FilaInsights>(
-                    construir(`/act_${cuenta}/insights`, {
-                      level: "campaign",
-                      time_increment: "1",
-                      time_range: rango(t.desde, t.hasta),
-                      fields:
-                        "campaign_id,campaign_name,objective,spend,impressions,reach,inline_link_clicks,actions,action_values,clicks,instagram_profile_visits,results",
-                      limit: "500",
-                    }),
-                  )),
-                );
-              }
-              return filas;
-            })(),
-            // Sin repetir: no se pide dos veces el mismo desde/hasta.
-            Promise.all(
-              rangosUnicos([
-                { desde: consulta.desde, hasta: consulta.hasta },
-                ...consulta.rangosAlcance,
-              ]).map((r) =>
-                limitarAlcance(async () => ({
-                  desde: r.desde,
-                  hasta: r.hasta,
-                  alcance: await alcanceDe(cuenta, r.desde, r.hasta),
-                })),
-              ),
+          ),
+          pedirTodo<CampanaMeta>(
+            construir(`/act_${cuenta}/campaigns`, {
+              fields: "id,name,effective_status,daily_budget,lifetime_budget",
+              limit: "100",
+            }),
+          ),
+          Promise.all(
+            rangosUnicos(consulta.rangosAlcanceCampanas ?? []).map((r) =>
+              limitarAlcance(() => alcancePorCampanaDe(cuenta, r.desde, r.hasta)),
             ),
-            pedirTodo<CampanaMeta>(
-              construir(`/act_${cuenta}/campaigns`, {
-                fields: "id,name,effective_status,daily_budget,lifetime_budget",
-                limit: "100",
-              }),
+          ),
+          Promise.all(
+            rangosUnicos(consulta.rangosAlcanceCampanas ?? []).map((r) =>
+              limitarAlcance(() => anunciosPorRangoDe(cuenta, r.desde, r.hasta)),
             ),
-            Promise.all(
-              rangosUnicos(consulta.rangosAlcanceCampanas ?? []).map((r) =>
-                limitarAlcance(() => alcancePorCampanaDe(cuenta, r.desde, r.hasta)),
-              ),
-            ),
-            Promise.all(
-              rangosUnicos(consulta.rangosAlcanceCampanas ?? []).map((r) =>
-                limitarAlcance(() => anunciosPorRangoDe(cuenta, r.desde, r.hasta)),
-              ),
-            ),
-          ]);
+          ),
+          rangoDiario
+            ? anunciosDiarioDe(cuenta, rangoDiario.desde, rangoDiario.hasta, limitarAlcance)
+            : Promise.resolve([] as MetaAnuncioDiario[]),
+        ]);
         const anunciosPorRango = anunciosRangos.flat();
-        const idsAnuncios = [...new Set(anunciosPorRango.map((a) => a.anuncioId))];
+        // /ads se pide para la unión de ids de los totales por rango y del diario.
+        const idsAnuncios = [
+          ...new Set([
+            ...anunciosPorRango.map((a) => a.anuncioId),
+            ...anunciosDiario.map((a) => a.anuncioId),
+          ]),
+        ];
         const anuncios = await datosDeAnuncios(cuenta, idsAnuncios, limitarAlcance);
         const moneda = cuentaInfo.currency ?? "";
 
@@ -682,6 +759,8 @@ export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
           alcancePorCampana: alcancesCampana.flat(),
           anunciosPorRango,
           anuncios,
+          anunciosDiario,
+          coberturaAnunciosDiario: rangoDiario ?? null,
           obtenidoEn: new Date().toISOString(),
         });
       } catch (error) {

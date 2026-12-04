@@ -583,6 +583,8 @@ describe("construirTablero: anuncios", () => {
     alcancePorCampana: [],
     anunciosPorRango: [],
     anuncios: [],
+    anunciosDiario: [],
+    coberturaAnunciosDiario: null,
     obtenidoEn: OBTENIDO,
   };
 

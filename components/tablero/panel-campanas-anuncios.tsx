@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { useState } from "react";
 import type { CampanaAnuncios, SeccionAnuncios, TotalesCampanas } from "@/lib/contracts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { formatearFechaCorta } from "./formato";
 import { Panel, SinDatos } from "./seccion";
 import { TablaAnuncios } from "./tabla-anuncios";
 import { TablaCampanas } from "./tabla-campanas";
@@ -19,6 +20,8 @@ export function PanelCampanasAnuncios({
   totales,
   tablaAnuncios,
   tablaAnunciosDisponible,
+  motivoSinTabla,
+  cobertura,
   moneda,
   presupuestoVisible,
 }: {
@@ -26,6 +29,8 @@ export function PanelCampanasAnuncios({
   totales?: TotalesCampanas;
   tablaAnuncios?: SeccionAnuncios["tablaAnuncios"];
   tablaAnunciosDisponible: boolean;
+  motivoSinTabla?: SeccionAnuncios["motivoSinTablaAnuncios"];
+  cobertura?: SeccionAnuncios["coberturaAnunciosDiario"];
   moneda: string;
   presupuestoVisible: boolean;
 }) {
@@ -65,6 +70,9 @@ export function PanelCampanasAnuncios({
         filas={campanaId ? tablaAnuncios.filter((f) => f.campanaId === campanaId) : tablaAnuncios}
         filtrado={campanaId !== null}
         disponible={tablaAnunciosDisponible}
+        motivo={motivoSinTabla}
+        cobertura={cobertura}
+        esAgencia={campanas !== undefined || presupuestoVisible}
         moneda={moneda}
       />
     </div>
@@ -130,17 +138,21 @@ function ContenidoAnuncios({
   filas,
   filtrado,
   disponible,
+  motivo,
+  cobertura,
+  esAgencia,
   moneda,
 }: {
   filas: NonNullable<SeccionAnuncios["tablaAnuncios"]>;
   filtrado: boolean;
   disponible: boolean;
+  motivo?: SeccionAnuncios["motivoSinTablaAnuncios"];
+  cobertura?: SeccionAnuncios["coberturaAnunciosDiario"];
+  esAgencia: boolean;
   moneda: string;
 }) {
   if (!disponible) {
-    return (
-      <SinDatos texto="La tabla de anuncios está disponible solo para los periodos predefinidos (7, 28 o 90 días, este mes o mes pasado)." />
-    );
+    return <SinDatos texto={textoSinTabla(motivo, cobertura, esAgencia)} />;
   }
   if (filas.length === 0) {
     return (
@@ -154,4 +166,29 @@ function ContenidoAnuncios({
     );
   }
   return <TablaAnuncios filas={filas} moneda={moneda} />;
+}
+
+const TEXTO_SIN_SINCRONIZAR =
+  "La tabla de anuncios está disponible solo para los periodos predefinidos (7, 28 o 90 días, este mes o mes pasado).";
+
+/** Mensaje de «sin tabla» según el motivo que decide el servidor. */
+function textoSinTabla(
+  motivo: SeccionAnuncios["motivoSinTablaAnuncios"],
+  cobertura: SeccionAnuncios["coberturaAnunciosDiario"],
+  esAgencia: boolean,
+): string {
+  switch (motivo) {
+    case "rango_largo":
+      return "La tabla por anuncio admite rangos de hasta 60 días. Elige un rango más corto.";
+    case "fuera_de_cobertura":
+      return cobertura
+        ? `La tabla por anuncio guarda solo los últimos 120 días (del ${formatearFechaCorta(cobertura.desde)} al ${formatearFechaCorta(cobertura.hasta)}).`
+        : "La tabla por anuncio guarda solo los últimos 120 días.";
+    case "sin_historico_diario":
+      return esAgencia
+        ? "Aún no hay histórico diario por anuncio. Vuelve a sincronizar Meta Ads desde Conexiones."
+        : "Aún no hay datos por anuncio para este periodo.";
+    default:
+      return TEXTO_SIN_SINCRONIZAR;
+  }
 }

@@ -77,6 +77,8 @@ function snap(extra: Partial<MetaAdsSnapshot> = {}): MetaAdsSnapshot {
     alcancePorCampana: [],
     anunciosPorRango: [],
     anuncios: [],
+    anunciosDiario: [],
+    coberturaAnunciosDiario: null,
     obtenidoEn: "2026-05-15T11:00:00.000Z",
     ...extra,
   };
@@ -112,11 +114,13 @@ describe("construirTablaAnuncios", () => {
     expect(tablaAnuncios.map((f) => f.anuncioId)).toEqual(["10"]);
   });
 
-  it("rango personalizado: vacía y no disponible, aunque haya un rango idéntico", () => {
+  it("rango personalizado sin diario: vacía, no disponible, aunque haya un rango idéntico", () => {
     const s = snap({ anunciosPorRango: [anuncio()] });
     expect(construirTablaAnuncios(s, PERSONALIZADO)).toEqual({
       tablaAnuncios: [],
       tablaAnunciosDisponible: false,
+      motivoSinTablaAnuncios: "sin_historico_diario",
+      coberturaAnunciosDiario: null,
     });
   });
 
@@ -129,6 +133,7 @@ describe("construirTablaAnuncios", () => {
     expect(construirTablaAnuncios(s, PERIODO)).toEqual({
       tablaAnuncios: [],
       tablaAnunciosDisponible: true,
+      coberturaAnunciosDiario: null,
     });
   });
 
@@ -136,6 +141,8 @@ describe("construirTablaAnuncios", () => {
     expect(construirTablaAnuncios(snap(), PERIODO)).toEqual({
       tablaAnuncios: [],
       tablaAnunciosDisponible: false,
+      motivoSinTablaAnuncios: "sin_sincronizar",
+      coberturaAnunciosDiario: null,
     });
   });
 

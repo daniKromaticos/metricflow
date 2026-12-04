@@ -283,6 +283,7 @@ describe("recortarTablero", () => {
       "clicsEnlace",
       "ctr",
       "compras",
+      "variacion",
     ]);
     for (const f of filas) for (const k of Object.keys(f)) expect(permitidas.has(k)).toBe(true);
     const json = JSON.stringify(filas);
@@ -296,6 +297,62 @@ describe("recortarTablero", () => {
     ]) {
       expect(json).not.toContain(`"${interno}"`);
     }
+  });
+
+  it("variación del anuncio para el cliente: lista blanca sin inversión y sin el resultado oculto", () => {
+    const variacion = {
+      resultados: 0.5,
+      costePorResultado: -0.2,
+      gasto: 0.3,
+      impresiones: 0.1,
+      clicsEnlace: 0.2,
+      ctr: 0.05,
+      compras: 1,
+      valorCompras: 0.4,
+      roas: 0.1,
+    };
+    const activas = anunciosEjemplo.tablaAnuncios.filter(
+      (f) => f.estado === "activa" && f.impresiones > 0,
+    );
+    const id = activas[0]?.anuncioId;
+    expect(id).toBeDefined();
+    const recortarCon = (resultadoOculto: boolean) => {
+      const tablero = {
+        ...tableroConAnuncios,
+        anuncios: {
+          ...anunciosEjemplo,
+          coberturaAnunciosDiario: { desde: "2026-08-01", hasta: "2026-11-25" },
+          tablaAnuncios: anunciosEjemplo.tablaAnuncios.map((f) => ({
+            ...f,
+            variacion,
+            ...(resultadoOculto && f.anuncioId === id
+              ? { resultado: { tipo: "actions:omni_landing_page_view", etiqueta: "Visitas" } }
+              : {}),
+          })),
+        },
+      } as typeof tableroConAnuncios;
+      return recortarTablero(tablero, cliente(["resumen"])).anuncios!;
+    };
+
+    const recortado = recortarCon(false);
+    expect(recortado.coberturaAnunciosDiario).toEqual({ desde: "2026-08-01", hasta: "2026-11-25" });
+    expect(recortado.tablaAnuncios.find((f) => f.anuncioId === id)!.variacion).toEqual({
+      resultados: 0.5,
+      impresiones: 0.1,
+      clicsEnlace: 0.2,
+      ctr: 0.05,
+      compras: 1,
+    });
+    const json = JSON.stringify(recortado);
+    for (const interno of ["gasto", "roas", "costePorResultado", "valorCompras"]) {
+      expect(json).not.toContain(`"${interno}"`);
+    }
+    expect(TableroCliente.shape.anuncios.safeParse(recortado).success).toBe(true);
+
+    const conOculto = recortarCon(true);
+    expect(conOculto.tablaAnuncios.find((f) => f.anuncioId === id)!.variacion).toMatchObject({
+      resultados: null,
+    });
   });
 
   it("tabla de anuncios del cliente: oculta los resultados de mensajes y de visitas a la página", () => {

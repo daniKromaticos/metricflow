@@ -832,3 +832,107 @@ describe("anuncios", () => {
     expect(llamadas().filter((x) => x.url.searchParams.get("level") === "ad")).toHaveLength(1);
   });
 });
+
+describe("diario por anuncio (rangoAnunciosDiario)", () => {
+  const rangoDiario = { desde: "2026-11-15", hasta: "2026-11-24" }; // 10 días = 2 tramos de 7 días
+  const conDiario = { ...consulta, rangosAlcance: [], rangoAnunciosDiario: rangoDiario };
+
+  /** Enruta el diario por anuncio por tramo; el resto como en enrutar(). */
+  function enrutarDiario(opciones: { anuncios?: unknown } = {}) {
+    enrutar({ anuncios: opciones.anuncios ?? { data: [] } });
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: URL) => {
+      const u = new URL(String(url));
+      if (
+        u.pathname.endsWith("/insights") &&
+        u.searchParams.get("level") === "ad" &&
+        u.searchParams.has("time_increment")
+      ) {
+        const { since } = JSON.parse(u.searchParams.get("time_range")!) as { since: string };
+        if (since !== "2026-11-15") return json({ data: [] });
+        return json(
+          u.searchParams.get("after") === "d2"
+            ? fx.anunciosDiarioPagina2
+            : fx.anunciosDiarioPagina1,
+        );
+      }
+      return base(url);
+    });
+  }
+  const pedidasDiario = () =>
+    llamadas().filter(
+      (x) => x.url.searchParams.get("level") === "ad" && x.url.searchParams.has("time_increment"),
+    );
+
+  it("pide level=ad con time_increment=1 en tramos de 7 días, pagina, omite días sin actividad y filas sin id", async () => {
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    enrutarDiario();
+    const s = await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario(conDiario);
+    const c = pedidasDiario();
+    // 2 tramos (15-21 y 22-24); el primero con 2 páginas.
+    expect(c).toHaveLength(3);
+    const tramos = c.map((x) => JSON.parse(x.url.searchParams.get("time_range")!).since).sort();
+    expect(tramos).toEqual(["2026-11-15", "2026-11-15", "2026-11-22"]);
+    expect(c[0]!.url.searchParams.get("time_increment")).toBe("1");
+    expect(c[0]!.url.searchParams.get("fields")).toContain("adset_name");
+    expect(s.coberturaAnunciosDiario).toEqual(rangoDiario);
+    expect(s.anunciosDiario).toEqual([
+      {
+        fecha: "2026-11-20",
+        anuncioId: "120300000000001",
+        anuncio: "Video | Oferta",
+        conjunto: "Conjunto Amplio",
+        campanaId: "120200000000010",
+        gasto: 12.5,
+        impresiones: 1200,
+        alcance: 900,
+        clicsEnlace: 30,
+        clics: 45,
+        compras: 1,
+        valorCompras: 49.9,
+        resultados: 1,
+        tipoResultado: "actions:purchase",
+      },
+      expect.objectContaining({ fecha: "2026-11-21", gasto: 8, compras: 0, tipoResultado: "" }),
+    ]);
+    aviso.mockRestore();
+  });
+
+  it("pide /ads para la unión de ids del diario y de los totales por rango", async () => {
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => {});
+    enrutarDiario({ anuncios: fx.anunciosInsights });
+    await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario({
+      ...conDiario,
+      rangosAlcanceCampanas: [{ desde: "2026-11-01", hasta: "2026-11-26" }],
+    });
+    const ids = llamadas()
+      .filter(
+        (x) =>
+          x.url.pathname.endsWith("/ads") && x.url.searchParams.get("fields")!.includes("name"),
+      )
+      .flatMap((x) => JSON.parse(x.url.searchParams.get("filtering")!)[0].value as string[]);
+    expect(ids).toEqual(
+      expect.arrayContaining(["120300000000001", "120300000000002", "120300000000004"]),
+    );
+    expect(new Set(ids).size).toBe(ids.length);
+    aviso.mockRestore();
+  });
+
+  it("sin rangoAnunciosDiario: [] y cobertura null, sin peticiones de diario", async () => {
+    enrutarDiario();
+    const s = await crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario(consulta);
+    expect(s.anunciosDiario).toEqual([]);
+    expect(s.coberturaAnunciosDiario).toBeNull();
+    expect(pedidasDiario()).toHaveLength(0);
+  });
+
+  it("rechaza un rango de más de 120 días", async () => {
+    enrutarDiario();
+    await expect(
+      crearFuenteMetaAds(fx.TOKEN_FALSO).obtenerDiario({
+        ...consulta,
+        rangoAnunciosDiario: { desde: "2026-07-01", hasta: "2026-11-25" },
+      }),
+    ).rejects.toBeInstanceOf(ErrorMetaAds);
+  });
+});

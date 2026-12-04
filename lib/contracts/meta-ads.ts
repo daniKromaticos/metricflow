@@ -224,6 +224,58 @@ export const MetaAnuncio = z.object({
 });
 export type MetaAnuncio = z.infer<typeof MetaAnuncio>;
 
+/**
+ * Histórico diario por anuncio (DECISIONES 2026-12-04): ventana MÓVIL de
+ * DIAS_HISTORICO_ANUNCIOS días hasta ayer, para filtrar la tabla de anuncios por un rango
+ * personalizado de hasta MAX_DIAS_RANGO_ANUNCIOS días Y compararlo con su periodo anterior
+ * (60 + 60 = 120). Lo más antiguo se purga en cada sync.
+ */
+export const DIAS_HISTORICO_ANUNCIOS = 120;
+/** Duración máxima (días, inclusive) de un rango con tabla por anuncio desde el diario. */
+export const MAX_DIAS_RANGO_ANUNCIOS = 60;
+
+/**
+ * Una fila por día × anuncio (Insights level=ad, time_increment=1). La fuente omite los días
+ * sin impresiones ni gasto. Los nombres van en la fila (no en meta_ads_anuncios) porque un
+ * anuncio archivado o eliminado no vuelve en /ads y su nombre solo llega por Insights.
+ * Compras y resultados: mismo criterio que MetaAdsFilaDiaria.
+ */
+export const MetaAnuncioDiario = z.object({
+  fecha: z.iso.date(),
+  anuncioId: idMeta,
+  /** ad_name a la fecha de sincronizar. */
+  anuncio: z.string().max(500),
+  /** adset_name a la fecha de sincronizar. */
+  conjunto: z.string().max(500),
+  campanaId: idMeta,
+  gasto: importe,
+  impresiones: entero,
+  /** Alcance de ESE día: NO sumable entre días (un rango no tiene alcance por anuncio). */
+  alcance: entero,
+  clicsEnlace: entero,
+  clics: entero,
+  compras: importe,
+  valorCompras: importe,
+  resultados: importe,
+  /** results[0].indicator; "" si no hay. La etiqueta la decide lib/rules. */
+  tipoResultado: z.string().max(200),
+});
+export type MetaAnuncioDiario = z.infer<typeof MetaAnuncioDiario>;
+
+/**
+ * Rango de días cubierto por el histórico diario por anuncio: TODOS los días entre desde y
+ * hasta se pidieron a Meta (un día sin filas = sin actividad, no un hueco). La sync lo persiste.
+ */
+export const RangoFechas = z
+  .object({ desde: z.iso.date(), hasta: z.iso.date() })
+  .refine((r) => r.desde <= r.hasta, { path: ["hasta"], message: "hasta debe ser ≥ desde" });
+export type RangoFechas = z.infer<typeof RangoFechas>;
+
+/** Días entre dos fechas YYYY-MM-DD, ambas incluidas. */
+export function diasInclusive(desde: string, hasta: string): number {
+  return Math.round((Date.parse(hasta) - Date.parse(desde)) / 86_400_000) + 1;
+}
+
 /** Alcance exacto de un rango (personas únicas), calculado por Meta. */
 export const MetaAlcanceRango = z
   .object({ desde: z.iso.date(), hasta: z.iso.date(), alcance: entero })
@@ -251,8 +303,19 @@ export const MetaAdsSnapshot = z
      * Opcional para snapshots previos (ausente = []).
      */
     anunciosPorRango: z.array(MetaAnuncioPeriodo).default([]),
-    /** Datos (nombre, estado, miniatura) de los anuncios de anunciosPorRango. Ausente = []. */
+    /**
+     * Datos (nombre, estado, miniatura) de los anuncios de anunciosPorRango y de
+     * anunciosDiario. Ausente = [].
+     */
     anuncios: z.array(MetaAnuncio).default([]),
+    /** Histórico diario por anuncio dentro de coberturaAnunciosDiario. Ausente = []. */
+    anunciosDiario: z.array(MetaAnuncioDiario).default([]),
+    /**
+     * Días cubiertos por anunciosDiario (null = sin histórico diario: aún no se sincronizó con
+     * este código). Al leer de la base, la cobertura persistida; al consultar a Meta, el rango
+     * pedido en rangoAnunciosDiario. Ausente = null.
+     */
+    coberturaAnunciosDiario: RangoFechas.nullable().default(null),
     /** Momento de la consulta (ISO 8601, UTC). */
     obtenidoEn: z.iso.datetime(),
   })
@@ -270,6 +333,20 @@ export const MetaAdsSnapshot = z
       new Set(s.anunciosPorRango.map((a) => `${a.anuncioId}|${a.desde}|${a.hasta}`)).size ===
       s.anunciosPorRango.length,
     { path: ["anunciosPorRango"], message: "hay anuncios repetidos en el mismo rango" },
+  )
+  .refine(
+    (s) =>
+      new Set(s.anunciosDiario.map((a) => `${a.fecha}|${a.anuncioId}`)).size ===
+      s.anunciosDiario.length,
+    { path: ["anunciosDiario"], message: "hay filas repetidas para la misma fecha y anuncio" },
+  )
+  .refine(
+    (s) => {
+      const c = s.coberturaAnunciosDiario;
+      if (c === null) return s.anunciosDiario.length === 0;
+      return s.anunciosDiario.every((a) => a.fecha >= c.desde && a.fecha <= c.hasta);
+    },
+    { path: ["anunciosDiario"], message: "hay filas diarias de anuncios fuera de la cobertura" },
   );
 export type MetaAdsSnapshot = z.infer<typeof MetaAdsSnapshot>;
 
@@ -308,6 +385,15 @@ export const MetaAdsConsulta = z
       )
       .max(5)
       .default([]),
+    /**
+     * Si viene, la fuente pide también el diario por anuncio (level=ad, time_increment=1) de
+     * este rango (como mucho DIAS_HISTORICO_ANUNCIOS días) y lo devuelve en anunciosDiario, con
+     * coberturaAnunciosDiario = este rango. Ausente = sin diario por anuncio.
+     */
+    rangoAnunciosDiario: RangoFechas.refine(
+      (r) => diasInclusive(r.desde, r.hasta) <= DIAS_HISTORICO_ANUNCIOS,
+      { path: ["desde"], message: "el diario por anuncio admite como mucho 120 días" },
+    ).optional(),
   })
   .refine((c) => c.desde <= c.hasta, { path: ["hasta"], message: "hasta debe ser ≥ desde" });
 /** Entrada (rangosAlcanceCampanas es opcional para quien llama; la fuente aplica el default). */

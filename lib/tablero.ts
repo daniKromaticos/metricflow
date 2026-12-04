@@ -6,6 +6,8 @@ import { clientLogos, clients, dataSources, ga4Totales, metaAdsAlcance } from "@
 import {
   type ClaveGrupoResumen,
   type FilaAnuncioCliente,
+  type VariacionAnuncio,
+  type VariacionAnuncioCliente,
   type Kpi,
   PRESET_POR_DEFECTO,
   type PresetPeriodo,
@@ -236,9 +238,35 @@ export function anunciosParaCliente(anuncios: SeccionAnuncios): SeccionAnuncios 
           clicsEnlace: f.clicsEnlace,
           ctr: f.ctr ?? null,
           compras: f.compras ?? 0,
+          variacion: variacionParaCliente(f.variacion, oculto),
         };
       }),
     tablaAnunciosDisponible: anuncios.tablaAnunciosDisponible,
+    ...(anuncios.motivoSinTablaAnuncios === undefined
+      ? {}
+      : { motivoSinTablaAnuncios: anuncios.motivoSinTablaAnuncios }),
+    ...(anuncios.coberturaAnunciosDiario === undefined
+      ? {}
+      : { coberturaAnunciosDiario: anuncios.coberturaAnunciosDiario }),
+  };
+}
+
+/**
+ * Variación de una fila de anuncio para el cliente, con lista blanca explícita (sin gasto,
+ * coste por resultado, valor de compras ni ROAS). Si el resultado está oculto, su variación
+ * también (delataría que existe).
+ */
+function variacionParaCliente(
+  v: VariacionAnuncio | VariacionAnuncioCliente | null | undefined,
+  resultadoOculto: boolean,
+): VariacionAnuncioCliente | null {
+  if (!v) return null;
+  return {
+    resultados: resultadoOculto ? null : v.resultados,
+    impresiones: v.impresiones,
+    clicsEnlace: v.clicsEnlace,
+    ctr: v.ctr,
+    compras: v.compras,
   };
 }
 
