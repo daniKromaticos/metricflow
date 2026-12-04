@@ -1,10 +1,18 @@
 // Prueba de solo lectura contra Meta Ads real: no escribe en la base de datos.
 // Requiere META_SYSTEM_USER_TOKEN en el entorno. Uso:
-//   npm run meta-ads:probar [-- --cuenta <id> [--anuncios]]
+//   npm run meta-ads:probar [-- --cuenta <id> [--anuncios | --diario]]
 // --anuncios: sonda de datos POR ANUNCIO (T-91): insights level=ad de los últimos 28 días y la
 // creatividad (miniatura) de los anuncios. Solo imprime; no guarda nada.
+// --diario: sonda del diario POR ANUNCIO (T-99): insights level=ad con time_increment=1 de la
+// ventana móvil de 120 días hasta ayer, en tramos de 7 días. Imprime filas y páginas por tramo.
 import { loadEnvConfig } from "@next/env";
-import { crearFuenteMetaAds, VERSION_GRAPH_API } from "@/lib/sources/meta-ads";
+import { DIAS_HISTORICO_ANUNCIOS } from "@/lib/contracts";
+import {
+  crearFuenteMetaAds,
+  DIAS_POR_TRAMO_ANUNCIOS,
+  partirRango,
+  VERSION_GRAPH_API,
+} from "@/lib/sources/meta-ads";
 
 // Tooling de CLI: carga .env.local como Next (tsx no lo hace solo). No imprime valores.
 loadEnvConfig(process.cwd());
@@ -37,6 +45,11 @@ async function main() {
   if (!cuentaId) return;
   if (argumentos.includes("--anuncios")) {
     await probarAnuncios(token, cuentaId);
+    return;
+  }
+
+  if (argumentos.includes("--diario")) {
+    await probarDiario(token, cuentaId);
     return;
   }
 
@@ -146,6 +159,33 @@ function acortar(url: string | undefined): string {
   } catch {
     return "(URL no válida)";
   }
+}
+
+/** Diario por anuncio de la ventana móvil, en tramos de 7 días: filas y páginas de cada tramo. */
+async function probarDiario(token: string, cuentaId: string) {
+  const ayer = new Date(Date.now() - MS_DIA);
+  const desde = iso(new Date(ayer.getTime() - (DIAS_HISTORICO_ANUNCIOS - 1) * MS_DIA));
+  const hasta = iso(ayer);
+  console.log(`
+Sonda del diario por anuncio · cuenta ${cuentaId} · ${desde} a ${hasta}`);
+  let filas = 0;
+  let paginas = 0;
+  for (const t of partirRango(desde, hasta, DIAS_POR_TRAMO_ANUNCIOS)) {
+    const url = new URL(`${ORIGEN}/${VERSION_GRAPH_API}/act_${cuentaId}/insights`);
+    url.searchParams.set("level", "ad");
+    url.searchParams.set("time_increment", "1");
+    url.searchParams.set("fields", CAMPOS_AD);
+    url.searchParams.set("time_range", JSON.stringify({ since: t.desde, until: t.hasta }));
+    url.searchParams.set("limit", "500");
+    const r = await pedirPaginas<FilaAd>(url, token);
+    filas += r.filas.length;
+    paginas += Math.abs(r.paginas);
+    console.log(
+      `  ${t.desde} a ${t.hasta}: ${r.filas.length} filas en ${Math.abs(r.paginas)} página(s)` +
+        (r.paginas < 0 ? `  ⚠ se alcanzó el máximo de ${MAX_PAGINAS} páginas` : ""),
+    );
+  }
+  console.log(`  Total: ${filas} filas (día × anuncio, con ceros) en ${paginas} página(s).`);
 }
 
 async function probarAnuncios(token: string, cuentaId: string) {

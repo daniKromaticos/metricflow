@@ -645,3 +645,170 @@ describe("TablaAnuncios", () => {
     });
   });
 });
+
+describe("TablaAnuncios: rango personalizado, variación y motivos", () => {
+  const tabla = (c: HTMLElement) => c.querySelector<HTMLElement>("[data-slot=tabla-anuncios]")!;
+  const ver = (tablero: typeof tableroConAnuncios) => {
+    const r = render(<SeccionAnuncios tablero={tablero} />);
+    const tab = r.queryByRole("tab", { name: "Anuncios" });
+    if (tab) fireEvent.click(tab);
+    return r;
+  };
+  const base = tableroConAnuncios.anuncios!.tablaAnuncios;
+  const sinVar = {
+    resultados: null,
+    costePorResultado: null,
+    gasto: null,
+    impresiones: null,
+    clicsEnlace: null,
+    ctr: null,
+    compras: null,
+    valorCompras: null,
+    roas: null,
+  };
+  const AVISO = "El alcance no se puede sumar por días";
+
+  it("alcance null: guion con aviso accesible y los null van al final al ordenar", () => {
+    const filas = base.map((f, i) => (i === 0 ? { ...f, alcance: null } : f));
+    const { container } = ver(conAnuncios({ tablaAnuncios: filas }));
+    expect(within(tabla(container)).getAllByTitle(new RegExp(AVISO))).toHaveLength(1);
+    expect(tabla(container).textContent).toContain(AVISO);
+    const th = within(tabla(container)).getByRole("columnheader", { name: /Alcance/ });
+    const nombres = () =>
+      Array.from(tabla(container).querySelectorAll("tbody tr")).map(
+        (tr) => tr.querySelector("th span[title]")?.textContent,
+      );
+    fireEvent.click(within(th).getByRole("button"));
+    expect(nombres().at(-1)).toBe(base[0]!.anuncio);
+    fireEvent.click(within(th).getByRole("button"));
+    expect(nombres().at(-1)).toBe(base[0]!.anuncio);
+  });
+
+  it("variación positiva y negativa con su leyenda", () => {
+    const filas = [
+      { ...base[0]!, variacion: { ...sinVar, impresiones: 0.123, clicsEnlace: -0.05 } },
+      ...base.slice(1),
+    ];
+    const { container } = ver(conAnuncios({ tablaAnuncios: filas }));
+    const t = tabla(container);
+    const sube = within(t).getByText(/\+12,3/);
+    const baja = within(t).getByText(/-5/);
+    expect(sube.closest("span.text-exito")).not.toBeNull();
+    expect(baja.closest("span.text-destructive")).not.toBeNull();
+    expect(t.textContent).toContain("(mejora)");
+    expect(t.textContent).toContain("(empeora)");
+    expect(container.textContent).toContain("Variación vs. periodo anterior");
+  });
+
+  it("coste por resultado: mejor si baja", () => {
+    const filas = [
+      { ...base[0]!, variacion: { ...sinVar, costePorResultado: -0.1 } },
+      ...base.slice(1),
+    ];
+    const { container } = ver(conAnuncios({ tablaAnuncios: filas }));
+    const v = within(tabla(container)).getByText(/-10/);
+    expect(v.closest("span.text-exito")).not.toBeNull();
+  });
+
+  it("sin variación no hay leyenda ni flechas", () => {
+    const { container } = ver(tableroConAnuncios);
+    expect(container.textContent).not.toContain("vs. periodo anterior");
+    const filas = base.map((f) => ({ ...f, variacion: sinVar }));
+    cleanup();
+    const r = ver(conAnuncios({ tablaAnuncios: filas }));
+    expect(r.container.textContent).not.toContain("vs. periodo anterior");
+  });
+
+  it("cliente: la variación de gasto no aparece", () => {
+    const filas = base.map((f) => ({
+      anuncioId: f.anuncioId,
+      anuncio: f.anuncio,
+      conjunto: f.conjunto,
+      campana: f.campana,
+      miniatura: f.miniatura,
+      miniaturaGrande: f.miniaturaGrande,
+      enlaces: f.enlaces,
+      resultado: null,
+      alcance: f.alcance,
+      impresiones: f.impresiones,
+      clicsEnlace: f.clicsEnlace,
+      ctr: f.ctr,
+      compras: f.compras,
+      variacion: {
+        resultados: null,
+        impresiones: 0.2,
+        clicsEnlace: null,
+        ctr: null,
+        compras: null,
+      },
+    }));
+    const { container } = render(
+      <SeccionAnuncios
+        tablero={conAnuncios({ campanas: undefined, tablaAnuncios: filas })}
+        puedeConectar={false}
+      />,
+    );
+    const t = tabla(container).textContent!;
+    expect(t).toContain("+20");
+    expect(t).not.toContain("Importe gastado");
+    expect(tabla(container).querySelectorAll("tbody .text-exito")).toHaveLength(filas.length);
+  });
+
+  describe("motivos sin tabla", () => {
+    const sin = (extra: Partial<NonNullable<typeof tableroConAnuncios.anuncios>>) =>
+      conAnuncios({ tablaAnuncios: [], tablaAnunciosDisponible: false, ...extra });
+
+    it("rango_largo", () => {
+      const { container } = ver(sin({ motivoSinTablaAnuncios: "rango_largo" }));
+      expect(container.textContent).toContain(
+        "La tabla por anuncio admite rangos de hasta 60 días. Elige un rango más corto.",
+      );
+    });
+
+    it("fuera_de_cobertura con y sin cobertura", () => {
+      const { container } = ver(
+        sin({
+          motivoSinTablaAnuncios: "fuera_de_cobertura",
+          coberturaAnunciosDiario: { desde: "2026-08-07", hasta: "2026-12-04" },
+        }),
+      );
+      expect(container.textContent).toContain(
+        "La tabla por anuncio guarda solo los últimos 120 días (del 7 ago al 4 dic).",
+      );
+      cleanup();
+      const r = ver(
+        sin({ motivoSinTablaAnuncios: "fuera_de_cobertura", coberturaAnunciosDiario: null }),
+      );
+      expect(r.container.textContent).toContain("guarda solo los últimos 120 días.");
+      expect(r.container.textContent).not.toContain("(del");
+    });
+
+    it("sin_historico_diario: agencia y cliente", () => {
+      const { container } = ver(sin({ motivoSinTablaAnuncios: "sin_historico_diario" }));
+      expect(container.textContent).toContain(
+        "Aún no hay histórico diario por anuncio. Vuelve a sincronizar Meta Ads desde Conexiones.",
+      );
+      cleanup();
+      const r = render(
+        <SeccionAnuncios
+          tablero={sin({
+            motivoSinTablaAnuncios: "sin_historico_diario",
+            campanas: undefined,
+            presupuestoVisible: false,
+          })}
+          puedeConectar={false}
+        />,
+      );
+      expect(r.container.textContent).toContain("Aún no hay datos por anuncio para este periodo.");
+      expect(r.container.textContent).not.toContain("sincronizar");
+    });
+
+    it("sin_sincronizar o ausente: el mensaje de periodos predefinidos", () => {
+      for (const m of ["sin_sincronizar", undefined] as const) {
+        const { container } = ver(sin({ motivoSinTablaAnuncios: m }));
+        expect(container.textContent).toContain("disponible solo para los periodos predefinidos");
+        cleanup();
+      }
+    });
+  });
+});

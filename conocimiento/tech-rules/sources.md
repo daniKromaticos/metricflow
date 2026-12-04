@@ -32,3 +32,7 @@ Una línea por lección no obvia. Formato: `- AAAA-MM-DD · lección (contexto b
 - 2026-11-30 · Si varios presets comparten rango, se pide una sola vez a la API y se guarda una fila por tipo ('<preset>:actual|anterior'), no una por rango (T-76)
 - 2026-11-30 · Al cambiar los tipos guardados, la migración renombra las filas viejas (UPDATE) en vez de borrarlas, para no perder cifras exactas hasta la próxima sync (T-76)
 - 2026-11-30 · Si unas métricas no tienen métrica propia en GA4 (view_item, add_to_wishlist), usa un informe aparte con eventCount × eventName e inListFilter, fusionado por la clave de la fila: no mezcla semánticas ni depende de compatibilidad con dimensiones de sesión. El informe no devuelve los eventos ausentes: trátalos como 0
+- 2026-12-04 · Meta pagina el diario por anuncio con un paging.next que incluye level y time_increment: los mocks deben reproducir esos parámetros en la URL de la página 2
+- 2026-12-04 · Con el limitador de concurrencia, las páginas se intercalan entre tramos: los tests no deben asumir el orden de las peticiones
+- 2026-12-04 · Una cobertura persistida solo puede afirmar días que se pidieron alguna vez: validar que la fuente devolvió el rango pedido antes de escribir
+- 2026-12-04 · Para comparar resultados entre periodos, el tipo de resultado (indicator) debe coincidir; si no, la variación es null

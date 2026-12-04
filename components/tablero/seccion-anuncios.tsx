@@ -82,6 +82,8 @@ export function SeccionAnuncios({
           totales={anuncios.totalesCampanas}
           tablaAnuncios={anuncios.tablaAnuncios}
           tablaAnunciosDisponible={anuncios.tablaAnunciosDisponible}
+          motivoSinTabla={anuncios.motivoSinTablaAnuncios}
+          cobertura={anuncios.coberturaAnunciosDiario}
           moneda={moneda}
           presupuestoVisible={anuncios.presupuestoVisible === true}
         />

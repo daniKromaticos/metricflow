@@ -43,6 +43,8 @@ function snap(filas: MetaAdsFilaDiaria[], extra: Partial<MetaAdsSnapshot> = {}):
     alcancePorCampana: [],
     anunciosPorRango: [],
     anuncios: [],
+    anunciosDiario: [],
+    coberturaAnunciosDiario: null,
     obtenidoEn: "2026-05-15T11:00:00.000Z",
     ...extra,
   };

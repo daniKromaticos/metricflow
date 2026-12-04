@@ -46,3 +46,4 @@ Formato: `AAAA-MM-DD · T-xx · agente · qué se hizo`
 - 2026-11-30 · T-81 (ajuste) · orquestador · PR #25 (refactor/resumen-sin-tasa-conversion: ae6cebe, cd9906f): tasa de conversión fuera del Resumen. #22, #23 y #24 (dev→main) ya mergeados.
 - 2026-12-02 · — · orquestador · Rama feat/trafico-para-clientes, commit 6d04f12 (Tráfico web y Anuncios para clientes; gráficas de Tráfico por periodo). PR #27 a dev.
 - 2026-12-02 · T-91, T-92, T-93, T-94, T-95, T-96, T-97 · orquestador · Tabla por anuncio Meta Ads, miniaturas y enlaces; migraciones 0013-0015; commit 4dac528, PR #28 apilado sobre #27; gate 1112 tests
+- 2026-12-04 · T-98..T-102 · orquestador, sources-dev, rules-dev, ui-dev, scribe, gate-runner, code-reviewer · Histórico diario por anuncio: contratos, migración 0016, sync 120 días, tabla ≤60 días, UI y motivos. Pendiente T-103.
