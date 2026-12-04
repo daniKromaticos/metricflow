@@ -36,3 +36,7 @@ Una línea por lección no obvia. Formato: `- AAAA-MM-DD · lección (contexto b
 - 2026-12-04 · Con el limitador de concurrencia, las páginas se intercalan entre tramos: los tests no deben asumir el orden de las peticiones
 - 2026-12-04 · Una cobertura persistida solo puede afirmar días que se pidieron alguna vez: validar que la fuente devolvió el rango pedido antes de escribir
 - 2026-12-04 · Para comparar resultados entre periodos, el tipo de resultado (indicator) debe coincidir; si no, la variación es null
+- 2026-12-04 · appsecret_proof se añade en la función que hace cada petición (pedir), no al construir la URL, para cubrir también paging.next, que Meta devuelve con access_token en la URL (se elimina)
+- 2026-12-04 · Un error de JSON.parse o de Zod sobre un secreto puede citar fragmentos del valor: nunca se propaga la causa
+- 2026-12-04 · DrizzleQueryError incluye los parámetros en su mensaje: no registres mensajes de errores de BD en operaciones con secretos (datosParaLog solo emite name/code/constraint)
+- 2026-12-04 · Para simular Vault en PGlite: vault.secrets(id, secret, description), la función vault.create_secret(text, text, text) y la vista vault.decrypted_secrets

@@ -235,3 +235,26 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Por qué:** filtrar la tabla de anuncios por rangos personalizados y compararla sin que la base crezca sin límite.
 
 **Descartado:** guardar los últimos 60 días de cada anuncio para siempre (crece con cada anuncio nuevo); pedir el alcance a Meta por rango en cada render (latencia y uso del token en la vista); una ventana de 60 días (no permitiría comparar).
+
+## 2026-12-04 (b) · Credencial de Meta propia por cliente, en Vault
+**Decisión:**
+- (a) Se amplía la decisión del 2026-11-27: el caso normal sigue siendo el usuario del sistema de la agencia (META_SYSTEM_USER_TOKEN), pero un cliente que no comparte su cuenta con el Business Manager de Kromáticos puede conectarse con un token propio (otra app de Meta). Primer caso: La Internacional, que solo tiene Meta.
+- (b) El token (y el secreto de la app, opcional) se guarda como JSON en Supabase Vault; data_sources.secret_id apunta a él (migración 0017: secret_id opcional en meta_ads). El trigger existente borra el secreto al rotarlo o al borrar la fuente. lib/vault.ts es la única puerta a Vault.
+- (c) Si la app del cliente exige appsecret_proof, se envía el HMAC-SHA256 del token en cada petición. El token va siempre en la cabecera Authorization, nunca en URL, logs ni UI.
+- (d) Cambiar solo la credencial conserva los datos; cambiar de cuenta borra todas las tablas meta_ads_* del cliente.
+
+**Por qué:** hay clientes que no comparten su cuenta publicitaria con la agencia; los secretos de clientes solo pueden vivir en Vault (regla 1).
+
+**Descartado:** un token por cliente en variables de entorno (no escala y requiere redeploy); guardar el token en data_sources.config (no es secreto en reposo).
+
+## 2026-12-04 (c) · Un usuario cliente puede ver varios workspaces
+**Decisión:**
+- (a) Un usuario de rol cliente puede tener varios workspaces: el principal sigue en usuarios.client_id (al que entra por defecto) y los adicionales van en la tabla usuarios_clientes (RLS, cascada al borrar el usuario o el cliente). El principal nunca se repite entre los adicionales.
+- (b) puedeVerCliente decide con la lista completa (clienteIds) y listarClientes devuelve solo esos. En cada workspace sigue viendo la versión simplificada (sin inversión, sin Conexiones).
+- (c) Con un workspace va directo a él; con varios ve una cartera solo con los suyos.
+- (d) Se gestiona en /admin/usuarios («Otros clientes que puede ver»). Al pasar a rol agencia se borran sus adicionales.
+- (e) Un adicional cuyo cliente se archiva conserva su fila pero deja de dar acceso: las listas y la cabecera filtran los archivados, igual que con el principal. Si el cliente se reactiva, el acceso vuelve. La base no impide que el principal se repita en usuarios_clientes; lo garantiza lib/admin, y la lectura quita duplicados.
+
+**Por qué:** hay personas que llevan varias marcas (primer caso: Beco y La Internacional) y no deben ver los datos internos de la agencia.
+
+**Descartado:** darles rol equipo (verían todos los clientes, el gasto y Conexiones); una cuenta por cliente (el email es único y obliga a cambiar de sesión); una columna uuid[] en usuarios (sin claves foráneas ni cascada).
