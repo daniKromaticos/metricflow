@@ -1,7 +1,7 @@
 import "server-only";
 
-import { asc, eq, isNull, sql } from "drizzle-orm";
-import { clients, usuarios } from "@/db/schema";
+import { and, asc, eq, isNull, notInArray, sql } from "drizzle-orm";
+import { clients, usuarios, usuariosClientes } from "@/db/schema";
 import { DatosUsuario, SECCIONES_CLIENTE, type SeccionTablero } from "@/lib/contracts";
 import type { BaseDeDatos } from "@/lib/sources/ga4-sync";
 import type { ClienteAsignable, UsuarioListado } from "./tipos";
@@ -146,6 +146,20 @@ export async function listarUsuarios(
     .leftJoin(clients, eq(clients.id, usuarios.clientId))
     .orderBy(asc(usuarios.email));
 
+  // UNA consulta para los workspaces adicionales de todos (solo no archivados, por nombre).
+  const adicionales = await baseDeDatos
+    .select({ usuarioId: usuariosClientes.usuarioId, id: clients.id, nombre: clients.name })
+    .from(usuariosClientes)
+    .innerJoin(clients, eq(clients.id, usuariosClientes.clientId))
+    .where(isNull(clients.archivedAt))
+    .orderBy(asc(clients.name));
+  const adicionalesPorUsuario = new Map<string, { id: string; nombre: string }[]>();
+  for (const a of adicionales) {
+    const lista = adicionalesPorUsuario.get(a.usuarioId) ?? [];
+    lista.push({ id: a.id, nombre: a.nombre });
+    adicionalesPorUsuario.set(a.usuarioId, lista);
+  }
+
   const arranque = new Set(emailsArranque.map((e) => e.toLowerCase()));
   const auth = await infoAuth(baseDeDatos, [...filas.map((f) => f.email), ...arranque]);
   // Solo vale la cuenta de Auth cuyo id coincide con la ficha (no mezclar cuentas).
@@ -160,6 +174,7 @@ export async function listarUsuarios(
     rol: f.rol,
     clienteId: f.clienteId,
     clienteNombre: f.clienteNombre,
+    clientesAdicionales: f.rol === "cliente" ? (adicionalesPorUsuario.get(f.id) ?? []) : [],
     secciones: comoSecciones(f.secciones),
     estado: !f.activo ? "desactivado" : deFila(f)?.pendiente ? "pendiente" : "activo",
     invitadoPor: f.invitadoPor,
@@ -176,6 +191,7 @@ export async function listarUsuarios(
       rol: "admin",
       clienteId: null,
       clienteNombre: null,
+      clientesAdicionales: [],
       secciones: [],
       estado: "activo",
       invitadoPor: null,
@@ -207,6 +223,38 @@ async function exigirClienteActivo(baseDeDatos: BaseDeDatos, clienteId: string) 
   if (!c) throw new ErrorAdmin("El cliente elegido no existe.");
   if (c.archivedAt) throw new ErrorAdmin("El cliente elegido está archivado.");
 }
+
+/** Cada cliente adicional debe existir y no estar archivado. */
+async function exigirAdicionalesActivos(baseDeDatos: BaseDeDatos, ids: readonly string[]) {
+  for (const id of ids) await exigirClienteActivo(baseDeDatos, id);
+}
+
+/**
+ * Deja el conjunto de workspaces adicionales EXACTAMENTE en `ids`: borra los que sobran e
+ * inserta los nuevos. Con [] (o al dejar de ser cliente) los vacía. Va dentro de la misma
+ * transacción que la escritura de `usuarios`.
+ */
+async function reemplazarAdicionales(tx: BaseDeDatos, usuarioId: string, ids: readonly string[]) {
+  await tx
+    .delete(usuariosClientes)
+    .where(
+      ids.length === 0
+        ? eq(usuariosClientes.usuarioId, usuarioId)
+        : and(
+            eq(usuariosClientes.usuarioId, usuarioId),
+            notInArray(usuariosClientes.clientId, [...ids]),
+          ),
+    );
+  if (ids.length > 0) {
+    await tx
+      .insert(usuariosClientes)
+      .values(ids.map((clientId) => ({ usuarioId, clientId })))
+      .onConflictDoNothing();
+  }
+}
+
+const adicionalesDe = (datos: DatosUsuario): string[] =>
+  datos.rol === "cliente" ? datos.clientesAdicionales : [];
 
 async function buscarFila(baseDeDatos: BaseDeDatos, id: string) {
   const [fila] = await baseDeDatos.select().from(usuarios).where(eq(usuarios.id, id)).limit(1);
@@ -326,7 +374,10 @@ export async function invitarUsuario(
     .where(eq(usuarios.email, datos.email))
     .limit(1);
   if (existente) throw new ErrorAdmin("Ese email ya tiene acceso. Edita sus permisos en la tabla.");
-  if (datos.rol === "cliente") await exigirClienteActivo(baseDeDatos, datos.clienteId);
+  if (datos.rol === "cliente") {
+    await exigirClienteActivo(baseDeDatos, datos.clienteId);
+    await exigirAdicionalesActivos(baseDeDatos, datos.clientesAdicionales);
+  }
 
   const cuenta = await obtenerCuentaParaInvitar(baseDeDatos, admin, datos.email);
   const { id, nuevo } = cuenta;
@@ -341,14 +392,17 @@ export async function invitarUsuario(
   }
 
   try {
-    await baseDeDatos.insert(usuarios).values({
-      id,
-      email: datos.email,
-      rol: datos.rol,
-      clientId: datos.rol === "cliente" ? datos.clienteId : null,
-      secciones: datos.rol === "cliente" ? [...SECCIONES_CLIENTE] : [],
-      activo: true,
-      invitadoPor: ctx.actor.email,
+    await baseDeDatos.transaction(async (tx) => {
+      await tx.insert(usuarios).values({
+        id,
+        email: datos.email,
+        rol: datos.rol,
+        clientId: datos.rol === "cliente" ? datos.clienteId : null,
+        secciones: datos.rol === "cliente" ? [...SECCIONES_CLIENTE] : [],
+        activo: true,
+        invitadoPor: ctx.actor.email,
+      });
+      await reemplazarAdicionales(tx, id, adicionalesDe(datos));
     });
   } catch (fallo) {
     registrar("insertar usuario", fallo);
@@ -368,7 +422,7 @@ export async function invitarUsuario(
   return { id, correoEnviado: nuevo, vinculada: !nuevo };
 }
 
-/** Cambia rol y cliente (un cliente siempre queda con SECCIONES_CLIENTE). El email no se cambia. */
+/** Cambia rol, cliente y clientes adicionales (un cliente siempre queda con SECCIONES_CLIENTE). El email no se cambia. */
 export async function actualizarUsuario(
   baseDeDatos: BaseDeDatos,
   id: string,
@@ -381,15 +435,22 @@ export async function actualizarUsuario(
   if (fila.id === ctx.actor.id && datos.rol !== "admin") {
     throw new ErrorAdmin("No puedes quitarte el rol de admin a ti mismo.");
   }
-  if (datos.rol === "cliente") await exigirClienteActivo(baseDeDatos, datos.clienteId);
-  await baseDeDatos
-    .update(usuarios)
-    .set({
-      rol: datos.rol,
-      clientId: datos.rol === "cliente" ? datos.clienteId : null,
-      secciones: datos.rol === "cliente" ? [...SECCIONES_CLIENTE] : [],
-    })
-    .where(eq(usuarios.id, id));
+  if (datos.rol === "cliente") {
+    await exigirClienteActivo(baseDeDatos, datos.clienteId);
+    await exigirAdicionalesActivos(baseDeDatos, datos.clientesAdicionales);
+  }
+  // Una sola transacción: la ficha y sus workspaces adicionales cambian juntos o no cambian.
+  await baseDeDatos.transaction(async (tx) => {
+    await tx
+      .update(usuarios)
+      .set({
+        rol: datos.rol,
+        clientId: datos.rol === "cliente" ? datos.clienteId : null,
+        secciones: datos.rol === "cliente" ? [...SECCIONES_CLIENTE] : [],
+      })
+      .where(eq(usuarios.id, id));
+    await reemplazarAdicionales(tx, id, adicionalesDe(datos));
+  });
 }
 
 /**

@@ -56,6 +56,8 @@ export type FilaUsuario = {
   email: string;
   rol: "admin" | "equipo" | "cliente";
   clientId: string | null;
+  /** Workspaces adicionales (tabla usuarios_clientes). Ausente = ninguno. */
+  clientesAdicionales?: string[];
   secciones: string[];
   activo: boolean;
 };
@@ -92,6 +94,11 @@ export function resolverAcceso(
           email: fila.email,
           rol: fila.rol,
           clienteId: fila.clientId,
+          // Principal primero; los adicionales sin repetir (y sin el principal).
+          clienteIds:
+            fila.clientId === null
+              ? []
+              : [...new Set([fila.clientId, ...(fila.clientesAdicionales ?? [])])],
           secciones: [...SECCIONES_CLIENTE],
         }
       : {
@@ -130,15 +137,27 @@ export function esAgencia(usuario: Usuario): boolean {
   return usuario.rol === "admin" || usuario.rol === "equipo";
 }
 
-/** ¿Puede ver el workspace de este cliente? La agencia ve todos; un cliente, solo el suyo. */
+/** Workspaces de un usuario cliente (principal primero). [] para la agencia. */
+export function clientesDeUsuario(usuario: Usuario): string[] {
+  if (esAgencia(usuario) || usuario.clienteId === null) return [];
+  return usuario.clienteIds ?? [usuario.clienteId];
+}
+
+/**
+ * ¿Puede ver el workspace de este cliente? La agencia ve todos; un cliente, solo los suyos
+ * (el principal y los adicionales, DECISIONES 2026-12-04 c).
+ */
 export function puedeVerCliente(usuario: Usuario, clientId: string): boolean {
-  return esAgencia(usuario) || usuario.clienteId === clientId;
+  return esAgencia(usuario) || clientesDeUsuario(usuario).includes(clientId);
 }
 
 /** ¿Puede ver esta sección del tablero? */
 export function puedeVerSeccion(usuario: Usuario, seccion: SeccionTablero): boolean {
   // Cliente: solo SECCIONES_CLIENTE, aunque un Usuario construido a mano traiga otras.
-  return esAgencia(usuario) || (SECCIONES_CLIENTE.includes(seccion) && usuario.secciones.includes(seccion));
+  return (
+    esAgencia(usuario) ||
+    (SECCIONES_CLIENTE.includes(seccion) && usuario.secciones.includes(seccion))
+  );
 }
 
 /**

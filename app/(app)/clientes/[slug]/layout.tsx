@@ -4,7 +4,7 @@ import { CabeceraTablero, CabeceraTableroCargando } from "@/components/tablero/c
 import { SECCIONES_TABLERO } from "@/lib/contracts";
 import { esAgencia, puedeVerSeccionConectada } from "@/lib/auth/autorizacion";
 import { requireUser } from "@/lib/dal";
-import { obtenerCabeceraCliente } from "@/lib/tablero";
+import { listarClientes, obtenerCabeceraCliente } from "@/lib/tablero";
 import { tourPendiente } from "@/lib/tour/tour";
 
 /**
@@ -27,7 +27,13 @@ export default function LayoutCliente({ children, params }: LayoutProps<"/client
 async function Cabecera({ params }: { params: Promise<{ slug: string }> }) {
   const usuario = await requireUser();
   const { slug } = await params;
-  const [cabecera, pendiente] = await Promise.all([obtenerCabeceraCliente(slug), tourPendiente()]);
+  const agencia = esAgencia(usuario);
+  // Solo un cliente necesita saber si tiene varios workspaces (listarClientes ya lo recorta).
+  const [cabecera, pendiente, misClientes] = await Promise.all([
+    obtenerCabeceraCliente(slug),
+    tourPendiente(),
+    agencia ? Promise.resolve([]) : listarClientes(),
+  ]);
   if (!cabecera) notFound();
   return (
     <CabeceraTablero
@@ -41,8 +47,9 @@ async function Cabecera({ params }: { params: Promise<{ slug: string }> }) {
           s === "trafico" || s === "anuncios" ? cabecera.conectadas[s] : true,
         ),
       )}
-      esAgencia={esAgencia(usuario)}
-      esCliente={!esAgencia(usuario)}
+      esAgencia={agencia}
+      esCliente={!agencia}
+      variosClientes={misClientes.length > 1}
       tourPendiente={pendiente}
     />
   );

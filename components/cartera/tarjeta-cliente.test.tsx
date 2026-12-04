@@ -66,3 +66,47 @@ describe("TarjetaCliente: logo", () => {
     expect(sin).not.toContain("<img");
   });
 });
+
+describe("TarjetaCliente para el rol cliente (soloConectadas)", () => {
+  const htmlCliente = (t: TableroCliente) =>
+    renderToStaticMarkup(<TarjetaCliente tablero={t} soloConectadas />).replace(/&nbsp;| /g, " ");
+
+  it("lista solo las fuentes conectadas, sin las grises de «sin conectar»", () => {
+    const soloMeta: TableroCliente = {
+      ...tableroEjemplo,
+      actualizacion: {
+        gsc: null,
+        ga4: null,
+        trends: null,
+        geo: null,
+        metaAds: "2026-12-04T12:00:00.000Z",
+      },
+      esDemo: false,
+    };
+    const salida = htmlCliente(soloMeta);
+    expect(salida).toContain("Meta Ads");
+    expect(salida).toContain("(conectada)");
+    expect(salida).not.toContain("(sin conectar)");
+    for (const fuente of ["Search Console", "Analytics", "Trends", "GEO"]) {
+      expect(salida).not.toContain(fuente);
+    }
+  });
+
+  it("sin fuentes no le pide conectar nada", () => {
+    const salida = htmlCliente({
+      ...tableroEjemplo,
+      actualizacion: { gsc: null, ga4: null, trends: null, geo: null },
+      esDemo: false,
+    });
+    expect(salida).toContain("Aún no hay datos para este cliente.");
+    expect(salida).not.toContain("conectar");
+  });
+
+  it("la agencia sigue viendo todas las fuentes, también las no conectadas", () => {
+    const salida = html({
+      ...tableroEjemplo,
+      actualizacion: { ...tableroEjemplo.actualizacion, geo: null },
+    });
+    expect(salida).toContain("(sin conectar)");
+  });
+});

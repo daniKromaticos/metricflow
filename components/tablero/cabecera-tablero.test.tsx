@@ -44,6 +44,12 @@ describe("CabeceraTablero", () => {
     expect(salida).not.toContain(">Clientes<");
   });
 
+  it("un cliente con varios workspaces ve «Mis clientes» hacia la cartera", () => {
+    const salida = pintar({ esAgencia: false, variosClientes: true });
+    expect(salida).toContain('href="/"');
+    expect(salida).toContain("Mis clientes");
+  });
+
   it("un cliente (solo Resumen) no ve la barra de pestañas", () => {
     expect(pintar({ esAgencia: false })).not.toContain("Secciones del tablero");
   });
