@@ -26,6 +26,7 @@ export function TarjetaConexion({
   conexion,
   nombreRecurso,
   ahora,
+  insignias,
   children,
 }: {
   titulo: string;
@@ -38,6 +39,8 @@ export function TarjetaConexion({
   /** Nombre legible del recurso conectado, si se pudo resolver. */
   nombreRecurso: string | null;
   ahora: Date;
+  /** Insignias extra junto al estado (p. ej. con qué credencial se lee la cuenta). */
+  insignias?: ReactNode;
   children: ReactNode;
 }) {
   const conectada = conexion !== null && conexion.habilitada;
@@ -55,6 +58,7 @@ export function TarjetaConexion({
               <PlugZap aria-hidden="true" /> Sin conectar
             </Badge>
           )}
+          {insignias}
         </CardTitle>
         <CardDescription>{descripcion}</CardDescription>
       </CardHeader>

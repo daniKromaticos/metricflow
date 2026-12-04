@@ -350,6 +350,37 @@ export const MetaAdsSnapshot = z
   );
 export type MetaAdsSnapshot = z.infer<typeof MetaAdsSnapshot>;
 
+/**
+ * De dónde sale el token con el que se lee la cuenta de un cliente (DECISIONES 2026-12-04 b):
+ * - `agencia`: el usuario del sistema de Kromáticos (META_SYSTEM_USER_TOKEN), el caso normal;
+ * - `cliente`: un token propio del cliente (otra app de Meta), guardado en Supabase Vault.
+ */
+export const OrigenCredencialMeta = z.enum(["agencia", "cliente"]);
+export type OrigenCredencialMeta = z.infer<typeof OrigenCredencialMeta>;
+
+/**
+ * Credencial propia de un cliente. Es un SECRETO: va a Vault como JSON y nunca vuelve a la UI,
+ * a los logs ni a una URL (salvo appsecret_proof, que es un HMAC y no revela nada).
+ * - `token`: token de acceso de Meta con ads_read (idealmente de un usuario del sistema del
+ *   Business Manager del cliente, sin caducidad).
+ * - `appSecret`: secreto de la app del cliente (32 hex), solo si su app exige appsecret_proof
+ *   (HMAC-SHA256 del token con el secreto). Ausente = no se envía appsecret_proof.
+ */
+export const CredencialMetaCliente = z.object({
+  token: z
+    .string()
+    .trim()
+    .min(20, "El token de Meta es demasiado corto.")
+    .max(1000, "El token de Meta es demasiado largo.")
+    .regex(/^[A-Za-z0-9_\-|.]+$/, "El token de Meta tiene caracteres no válidos."),
+  appSecret: z
+    .string()
+    .trim()
+    .regex(/^[a-f0-9]{32}$/, "El secreto de la app debe tener 32 caracteres hexadecimales.")
+    .optional(),
+});
+export type CredencialMetaCliente = z.infer<typeof CredencialMetaCliente>;
+
 /** Cuenta publicitaria accesible por el usuario del sistema (para conectarla a un cliente). */
 export const MetaCuentaPublicitaria = z.object({
   id: MetaCuentaId,

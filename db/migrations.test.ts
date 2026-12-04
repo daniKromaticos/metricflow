@@ -89,6 +89,7 @@ describe("seguridad", () => {
         "meta_ads_campaigns",
         "meta_ads_daily",
         "usuarios",
+        "usuarios_clientes",
         "reports",
       ].sort(),
     );
@@ -188,7 +189,7 @@ describe("data_sources", () => {
     expect(error).toBe("data_sources_config_coincide");
   });
 
-  it("solo Algolia guarda secret_id, y siempre lo guarda", async () => {
+  it("Algolia siempre guarda secret_id, Meta Ads opcional y el resto nunca", async () => {
     const cliente = await nuevoCliente();
     expect(
       await constraintViolada(
@@ -196,7 +197,7 @@ describe("data_sources", () => {
           .insert(schema.dataSources)
           .values({ clientId: cliente.id, kind: "algolia", config: algoliaConfig }),
       ),
-    ).toBe("data_sources_secreto_solo_algolia");
+    ).toBe("data_sources_secreto_por_tipo");
     expect(
       await constraintViolada(
         db.insert(schema.dataSources).values({
@@ -206,7 +207,20 @@ describe("data_sources", () => {
           secretId: await nuevoSecreto(),
         }),
       ),
-    ).toBe("data_sources_secreto_solo_algolia");
+    ).toBe("data_sources_secreto_por_tipo");
+    const conCredencial = await nuevoCliente();
+    await db.insert(schema.dataSources).values({
+      clientId: conCredencial.id,
+      kind: "meta_ads",
+      config: { kind: "meta_ads", adAccountId: "123" },
+      secretId: await nuevoSecreto(),
+    });
+    const sinCredencial = await nuevoCliente();
+    await db.insert(schema.dataSources).values({
+      clientId: sinCredencial.id,
+      kind: "meta_ads",
+      config: { kind: "meta_ads", adAccountId: "456" },
+    });
   });
 
   it("una sola fuente de cada tipo por cliente", async () => {

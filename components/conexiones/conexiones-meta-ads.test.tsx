@@ -22,6 +22,7 @@ const cuentas = [
 
 const conexion: EstadoConexionMetaAds = {
   cuentaId: "111",
+  credencial: "agencia",
   habilitada: true,
   ultimaSincronizacion: new Date("2026-11-26T12:00:00Z"),
   ultimoError: null,

@@ -1,8 +1,11 @@
 import "server-only";
 
+import { createHmac } from "node:crypto";
 import { ZodError } from "zod";
 import {
+  type CredencialMetaCliente,
   type FuenteMetaAds,
+  type OrigenCredencialMeta,
   MetaAdsConsulta,
   type MetaAdsFilaDiaria,
   MetaAdsSnapshot,
@@ -391,17 +394,29 @@ export interface FuenteMetaAdsExtendida extends FuenteMetaAds {
  * No se usa la Batch API de Meta: obliga a POST con token en el cuerpo y a reensamblar la
  * paginación y los errores por elemento.
  */
-export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
-  const credencial = token ?? env().META_SYSTEM_USER_TOKEN;
+export function crearFuenteMetaAds(
+  entrada?: string | CredencialMetaCliente,
+): FuenteMetaAdsExtendida {
+  // Un objeto es la credencial propia de un cliente; un string (o nada) es la de la agencia.
+  const origen: OrigenCredencialMeta = typeof entrada === "object" ? "cliente" : "agencia";
+  const credencial =
+    typeof entrada === "object" ? entrada.token : (entrada ?? env().META_SYSTEM_USER_TOKEN);
   if (!credencial) {
     throw new ErrorMetaAds(
       "Falta configurar META_SYSTEM_USER_TOKEN: el token del usuario del sistema de Meta.",
       "credenciales",
     );
   }
+  // HMAC del token con el secreto de la app: no revela el token. Se añade a TODAS las peticiones.
+  const appsecretProof =
+    typeof entrada === "object" && entrada.appSecret
+      ? createHmac("sha256", entrada.appSecret).update(credencial).digest("hex")
+      : null;
 
   /** GET a la Graph API. El token va solo en la cabecera, nunca en la URL. */
-  async function pedir<T>(url: URL): Promise<T> {
+  async function pedir<T>(urlEntrada: URL): Promise<T> {
+    const url = new URL(urlEntrada);
+    if (appsecretProof) url.searchParams.set("appsecret_proof", appsecretProof);
     let respuesta: Response;
     try {
       respuesta = await fetch(url, {
@@ -419,10 +434,10 @@ export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
     try {
       cuerpo = await respuesta.json();
     } catch {
-      if (!respuesta.ok) throw traducirErrorMeta(respuesta.status, null);
+      if (!respuesta.ok) throw traducirErrorMeta(respuesta.status, null, origen);
       throw new ErrorMetaAds("Meta devolvió una respuesta que no es JSON.", "formato");
     }
-    if (!respuesta.ok) throw traducirErrorMeta(respuesta.status, cuerpo as never);
+    if (!respuesta.ok) throw traducirErrorMeta(respuesta.status, cuerpo as never, origen);
     return cuerpo as T;
   }
 
@@ -451,6 +466,7 @@ export function crearFuenteMetaAds(token?: string): FuenteMetaAdsExtendida {
         throw new ErrorMetaAds("Meta devolvió un enlace de paginación no válido.", "formato");
       }
       proxima.searchParams.delete("access_token");
+      proxima.searchParams.delete("appsecret_proof"); // pedir() lo vuelve a poner
       url = proxima;
     }
     throw new ErrorMetaAds(

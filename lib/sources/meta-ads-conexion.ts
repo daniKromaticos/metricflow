@@ -2,8 +2,21 @@ import "server-only";
 
 import { and, countDistinct, eq, max, min } from "drizzle-orm";
 import { db } from "@/db";
-import { clients, dataSources, metaAdsAlcance, metaAdsDaily } from "@/db/schema";
+import {
+  clients,
+  dataSources,
+  metaAdsAlcance,
+  metaAdsAlcanceCampana,
+  metaAdsAnuncios,
+  metaAdsAnunciosDiario,
+  metaAdsAnunciosDiarioCobertura,
+  metaAdsAnunciosPeriodo,
+  metaAdsCampaigns,
+  metaAdsDaily,
+} from "@/db/schema";
+import type { CredencialMetaCliente, OrigenCredencialMeta } from "@/lib/contracts";
 import { requireAgencia } from "@/lib/dal";
+import { guardarSecreto } from "@/lib/vault";
 import { ErrorMetaAds } from "./meta-ads-errores";
 import { type BaseDeDatos, bloquearMetaAdsCliente } from "./meta-ads-sync";
 
@@ -17,6 +30,8 @@ export type EstadoConexionMetaAds = {
   /** 'YYYY-MM-DD' */
   primerDia: string | null;
   ultimoDia: string | null;
+  /** "cliente" si la fuente tiene un token propio en Vault; nunca expone el secreto. */
+  credencial: OrigenCredencialMeta;
 };
 
 export type ClienteConConexionMetaAds = {
@@ -78,6 +93,7 @@ export async function leerConexionMetaAdsPorSlug(
       diasGuardados: Number(resumen?.dias ?? 0),
       primerDia: resumen?.primero ?? null,
       ultimoDia: resumen?.ultimo ?? null,
+      credencial: fuente.secretId ? "cliente" : "agencia",
     },
   };
 }
@@ -85,14 +101,17 @@ export async function leerConexionMetaAdsPorSlug(
 /**
  * Conecta (o cambia) la cuenta publicitaria de un cliente, en una transacción con el mismo lock
  * por cliente que la sincronización. Al cambiar de cuenta se borran los datos guardados para no
- * mezclar dos cuentas.
+ * mezclar dos cuentas. `credencial`: undefined = no tocar; "agencia" = secretId a null; objeto =
+ * guarda el secreto en Vault (en la misma transacción) y apunta a él. El trigger de la BD borra el
+ * secreto anterior al cambiar o anular secret_id. Cambiar solo la credencial no borra datos.
  */
 export async function conectarCuenta(params: {
   clientId: string;
   cuentaId: string;
   baseDeDatos: BaseDeDatos;
+  credencial?: CredencialMetaCliente | "agencia";
 }): Promise<{ cambio: "nueva" | "cambiada" | "sin_cambios" | "reactivada" }> {
-  const { clientId, cuentaId, baseDeDatos } = params;
+  const { clientId, cuentaId, baseDeDatos, credencial } = params;
   return baseDeDatos.transaction(async (tx) => {
     await bloquearMetaAdsCliente(tx, clientId);
 
@@ -109,6 +128,13 @@ export async function conectarCuenta(params: {
       );
     }
 
+    // undefined = sin cambios; null = a la agencia; id = secreto nuevo (el trigger borra el previo).
+    let secretId: string | null | undefined;
+    if (credencial === "agencia") secretId = null;
+    else if (credencial) {
+      secretId = await guardarSecreto(tx, JSON.stringify(credencial), `meta_ads:${clientId}`);
+    }
+
     const [fuente] = await tx
       .select()
       .from(dataSources)
@@ -122,16 +148,22 @@ export async function conectarCuenta(params: {
         kind: "meta_ads",
         config: { kind: "meta_ads", adAccountId: cuentaId },
         enabled: true,
+        secretId: secretId ?? null,
       });
       return { cambio: "nueva" as const };
     }
 
     if (fuente.config.kind === "meta_ads" && fuente.config.adAccountId === cuentaId) {
-      if (!fuente.enabled) {
-        await tx.update(dataSources).set({ enabled: true }).where(eq(dataSources.id, fuente.id));
-        return { cambio: "reactivada" as const };
+      const cambios: Partial<typeof dataSources.$inferInsert> = {};
+      if (secretId !== undefined) {
+        cambios.secretId = secretId;
+        cambios.lastSyncError = null;
       }
-      return { cambio: "sin_cambios" as const };
+      if (!fuente.enabled) cambios.enabled = true;
+      if (Object.keys(cambios).length > 0) {
+        await tx.update(dataSources).set(cambios).where(eq(dataSources.id, fuente.id));
+      }
+      return { cambio: fuente.enabled ? ("sin_cambios" as const) : ("reactivada" as const) };
     }
 
     await tx
@@ -141,10 +173,22 @@ export async function conectarCuenta(params: {
         enabled: true,
         lastSyncedAt: null,
         lastSyncError: null,
+        ...(secretId !== undefined ? { secretId } : {}),
       })
       .where(eq(dataSources.id, fuente.id));
-    await tx.delete(metaAdsDaily).where(eq(metaAdsDaily.clientId, clientId));
-    await tx.delete(metaAdsAlcance).where(eq(metaAdsAlcance.clientId, clientId));
+    // Todas las tablas de datos de la cuenta anterior, no solo daily y alcance.
+    for (const tabla of [
+      metaAdsDaily,
+      metaAdsAlcance,
+      metaAdsCampaigns,
+      metaAdsAlcanceCampana,
+      metaAdsAnunciosPeriodo,
+      metaAdsAnuncios,
+      metaAdsAnunciosDiario,
+      metaAdsAnunciosDiarioCobertura,
+    ]) {
+      await tx.delete(tabla).where(eq(tabla.clientId, clientId));
+    }
     return { cambio: "cambiada" as const };
   });
 }

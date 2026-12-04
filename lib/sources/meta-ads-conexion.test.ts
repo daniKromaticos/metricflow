@@ -201,6 +201,7 @@ describe("leerConexionMetaAdsPorSlug", () => {
       diasGuardados: 2,
       primerDia: "2026-11-01",
       ultimoDia: "2026-11-03",
+      credencial: "agencia",
     });
   });
 });
