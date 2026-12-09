@@ -96,6 +96,10 @@ const metaAds: MetaAdsSnapshot = {
   alcancePorRango: [],
   campanas: [],
   alcancePorCampana: [],
+  anunciosPorRango: [],
+  anuncios: [],
+  anunciosDiario: [],
+  coberturaAnunciosDiario: null,
   obtenidoEn: OBTENIDO,
 };
 
@@ -117,7 +121,7 @@ describe("periodo actual sin datos y anterior con datos (sync retrasada)", () =>
     expect(tablero.seo!.kpis.clics).toMatchObject({ sinDato: true, variacion: null });
     expect(tablero.trafico!.kpis.sesiones).toMatchObject({ sinDato: true, variacion: null });
     expect(tablero.geo!.kpis.cuotaDeVoz.sinDato).toBe(true);
-    expect(tablero.anuncios!.kpis.gasto.sinDato).toBe(true);
+    expect(tablero.anuncios!.kpis.gasto?.sinDato).toBe(true);
     for (const g of tablero.resumen!.grupos) {
       expect(g.conectado).toBe(true);
       for (const k of g.kpis) expect(k).toMatchObject({ sinDato: true, variacion: null });

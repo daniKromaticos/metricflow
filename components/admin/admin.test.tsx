@@ -162,6 +162,7 @@ const base: UsuarioListado = {
   rol: "equipo",
   clienteId: null,
   clienteNombre: null,
+  clientesAdicionales: [],
   secciones: [],
   estado: "activo",
   invitadoPor: "admin@agencia.com",
@@ -205,6 +206,25 @@ describe("TablaUsuarios", () => {
     expect(screen.getByText("Admin de arranque")).toBeTruthy();
     expect(screen.getByText("Pendiente de aceptar")).toBeTruthy();
     expect(screen.getByText("Desactivado")).toBeTruthy();
+  });
+
+  it("usuario cliente con otros clientes: muestra +N y sus nombres", () => {
+    montar([
+      {
+        ...base,
+        rol: "cliente",
+        clienteId: "11111111-1111-4111-8111-111111111111",
+        clienteNombre: "Beco",
+        clientesAdicionales: [
+          { id: "44444444-4444-4444-8444-444444444444", nombre: "La Internacional" },
+          { id: "66666666-6666-4666-8666-666666666666", nombre: "Marca Tres" },
+        ],
+      },
+      { ...base, id: "77777777-7777-4777-8777-777777777777", email: "sin@agencia.com" },
+    ]);
+    expect(screen.getAllByText("+2")).toHaveLength(1);
+    expect(screen.getByText("La Internacional, Marca Tres")).toBeTruthy();
+    expect(screen.queryByText(/^\+\d$/, { selector: "span" })?.textContent).toBe("+2");
   });
 
   it("última conexión: fecha en <time> o «Nunca» si no ha entrado", () => {

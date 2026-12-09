@@ -6,8 +6,10 @@ import {
   esAgencia,
   evaluarSesion,
   type FilaUsuario,
+  clientesDeUsuario,
   puedeVerCliente,
   puedeVerSeccion,
+  puedeVerSeccionConectada,
   resolverAcceso,
   rutaSegura,
   vieneDeEnlaceReciente,
@@ -97,21 +99,62 @@ describe("resolverAcceso y permisos", () => {
     ...extra,
   });
 
-  it("un cliente activo entra solo a su workspace y solo al Resumen (ignora sus secciones guardadas)", () => {
+  it("un cliente activo entra solo a su workspace, al Resumen, Tráfico web y Anuncios (ignora sus secciones guardadas)", () => {
     const usuario = resolverAcceso(identidad, fila(), allowlist);
     expect(usuario).toEqual({
       id: ID,
       email: "maria@beco.com",
       rol: "cliente",
       clienteId: CLIENTE,
-      secciones: ["resumen"],
+      clienteIds: [CLIENTE],
+      secciones: ["resumen", "trafico", "anuncios"],
     });
     expect(puedeVerCliente(usuario!, CLIENTE)).toBe(true);
     expect(puedeVerCliente(usuario!, OTRO)).toBe(false);
     expect(puedeVerSeccion(usuario!, "resumen")).toBe(true);
-    expect(puedeVerSeccion(usuario!, "trafico")).toBe(false);
-    expect(puedeVerSeccion(usuario!, "anuncios")).toBe(false);
+    expect(puedeVerSeccion(usuario!, "trafico")).toBe(true);
+    expect(puedeVerSeccion(usuario!, "anuncios")).toBe(true);
+    expect(puedeVerSeccion(usuario!, "seo")).toBe(false);
+    expect(puedeVerSeccion(usuario!, "geo")).toBe(false);
     expect(esAgencia(usuario!)).toBe(false);
+  });
+
+  it("un cliente con workspaces adicionales ve el principal y los adicionales, y nada más", () => {
+    const TERCERO = "33333333-3333-4333-8333-333333333333";
+    const usuario = resolverAcceso(
+      identidad,
+      fila({ clientesAdicionales: [OTRO, CLIENTE, OTRO] }),
+      allowlist,
+    );
+    expect(usuario?.clienteId).toBe(CLIENTE);
+    expect(usuario?.rol === "cliente" && usuario.clienteIds).toEqual([CLIENTE, OTRO]);
+    expect(clientesDeUsuario(usuario!)).toEqual([CLIENTE, OTRO]);
+    expect(puedeVerCliente(usuario!, CLIENTE)).toBe(true);
+    expect(puedeVerCliente(usuario!, OTRO)).toBe(true);
+    expect(puedeVerCliente(usuario!, TERCERO)).toBe(false);
+    expect(esAgencia(usuario!)).toBe(false);
+  });
+
+  it("un Usuario de cliente sin clienteIds (productor previo) solo ve su principal", () => {
+    const usuario = {
+      id: ID,
+      email: "maria@beco.com",
+      rol: "cliente" as const,
+      clienteId: CLIENTE,
+      secciones: ["resumen" as const],
+    };
+    expect(clientesDeUsuario(usuario)).toEqual([CLIENTE]);
+    expect(puedeVerCliente(usuario, OTRO)).toBe(false);
+  });
+
+  it("la agencia no tiene lista de workspaces: clientesDeUsuario devuelve []", () => {
+    const usuario = resolverAcceso(
+      identidad,
+      fila({ rol: "equipo", clientId: null, secciones: [], clientesAdicionales: [OTRO] }),
+      allowlist,
+    );
+    expect(clientesDeUsuario(usuario!)).toEqual([]);
+    expect(puedeVerCliente(usuario!, OTRO)).toBe(true);
   });
 
   it("el equipo de la agencia ve todos los clientes y secciones", () => {
@@ -138,21 +181,38 @@ describe("resolverAcceso y permisos", () => {
   it.each([
     ["sin secciones guardadas", fila({ secciones: [] })],
     ["con secciones viejas o desconocidas", fila({ secciones: ["trafico", "conexiones"] })],
-  ])("un cliente %s entra igual, solo al Resumen", (_caso, f) => {
+  ])("un cliente %s entra igual, solo a SECCIONES_CLIENTE", (_caso, f) => {
     const usuario = resolverAcceso(identidad, f, allowlist);
-    expect(usuario?.secciones).toEqual(["resumen"]);
+    expect(usuario?.secciones).toEqual(["resumen", "trafico", "anuncios"]);
   });
 
-  it("un Usuario cliente construido a mano con más secciones solo ve el Resumen", () => {
+  it("al cliente solo se le muestran las secciones con la fuente conectada; a la agencia todas", () => {
+    const cliente = resolverAcceso(identidad, fila(), allowlist)!;
+    expect(puedeVerSeccionConectada(cliente, "resumen", false)).toBe(true);
+    expect(puedeVerSeccionConectada(cliente, "trafico", true)).toBe(true);
+    expect(puedeVerSeccionConectada(cliente, "trafico", false)).toBe(false);
+    expect(puedeVerSeccionConectada(cliente, "anuncios", true)).toBe(true);
+    expect(puedeVerSeccionConectada(cliente, "anuncios", false)).toBe(false);
+    expect(puedeVerSeccionConectada(cliente, "seo", true)).toBe(false);
+    const equipo = resolverAcceso(
+      identidad,
+      fila({ rol: "equipo", clientId: null, secciones: [] }),
+      allowlist,
+    )!;
+    expect(puedeVerSeccionConectada(equipo, "trafico", false)).toBe(true);
+    expect(puedeVerSeccionConectada(equipo, "anuncios", false)).toBe(true);
+  });
+
+  it("un Usuario cliente construido a mano con más secciones solo ve SECCIONES_CLIENTE", () => {
     const usuario = {
       id: ID,
       email: "maria@beco.com",
       rol: "cliente" as const,
       clienteId: CLIENTE,
-      secciones: ["resumen" as const, "anuncios" as const],
+      secciones: ["resumen" as const, "geo" as const],
     };
     expect(puedeVerSeccion(usuario, "resumen")).toBe(true);
-    expect(puedeVerSeccion(usuario, "anuncios")).toBe(false);
+    expect(puedeVerSeccion(usuario, "geo")).toBe(false);
   });
 
   it("sin fila y fuera de ALLOWED_EMAILS no entra", () => {

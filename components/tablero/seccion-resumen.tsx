@@ -1,9 +1,16 @@
 import Link from "next/link";
 import { BarChart3, PlugZap } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
-import type { ClaveGrupoResumen, GrupoResumen, TableroCliente } from "@/lib/contracts";
+import type {
+  ClaveGrupoResumen,
+  GrupoResumen,
+  SeleccionPeriodo,
+  TableroCliente,
+} from "@/lib/contracts";
 import { GraficosEvolucion } from "./graficos-evolucion";
 import { EncabezadoSeccion, SeccionSinConectar } from "./seccion";
+import { conSeleccion, SELECCION_POR_DEFECTO } from "./periodo";
+import { PESTANAS } from "./secciones-ruta";
 import { RejillaKpis } from "./tarjeta-kpi";
 
 /** Fuente (clave de `actualizacion`) y nombre visible de cada grupo del Resumen. */
@@ -16,6 +23,22 @@ const FUENTE_DE_GRUPO: Record<
   ecommerce: { nombre: "Google Analytics", clave: "ga4" },
   seo: { nombre: "Search Console", clave: "gsc" },
 };
+
+/** Pestaña donde vive cada grupo del Resumen (y la sección del tablero que debe existir). */
+const DESTINO_DE_GRUPO = {
+  anuncios: "anuncios",
+  trafico: "trafico",
+  ecommerce: "trafico",
+  seo: "seo",
+} as const satisfies Record<ClaveGrupoResumen, "anuncios" | "trafico" | "seo">;
+
+/** Selección de periodo equivalente a la del tablero (para conservarla en los enlaces). */
+function seleccionDe(periodo: TableroCliente["periodo"]): SeleccionPeriodo {
+  if (periodo.personalizado) {
+    return { tipo: "personalizado", desde: periodo.desde, hasta: periodo.hasta };
+  }
+  return periodo.preset ? { tipo: "preset", preset: periodo.preset } : SELECCION_POR_DEFECTO;
+}
 
 /**
  * Resumen: la vista del cliente. KPIs del periodo elegido agrupados por fuente. La UI solo
@@ -81,6 +104,7 @@ export function SeccionResumen({
             grupo={grupo}
             periodo={periodo}
             slugCliente={puedeConectar ? tablero.cliente.slug : undefined}
+            enlace={enlaceDeGrupo(tablero, grupo.clave)}
           />
         ))
       )}
@@ -91,14 +115,33 @@ export function SeccionResumen({
   );
 }
 
+/**
+ * Enlace de cada tarjeta a su pestaña con el periodo y el ancla del indicador. Solo si el
+ * usuario ve esa pestaña: el servidor deja la sección en null si no (p. ej. un cliente sin ella).
+ */
+function enlaceDeGrupo(tablero: TableroCliente, clave: ClaveGrupoResumen) {
+  const seccion = DESTINO_DE_GRUPO[clave];
+  if (tablero[seccion] == null) return undefined;
+  const pestana = PESTANAS.find((p) => p.seccion === seccion);
+  if (!pestana) return undefined;
+  const base = `/clientes/${tablero.cliente.slug}${pestana.ruta}`;
+  const destino = conSeleccion(base, seleccionDe(tablero.periodo));
+  return (claveKpi: string, etiqueta: string) => ({
+    href: `${destino}#kpi-${claveKpi}`,
+    etiqueta: `Ver ${etiqueta} en ${pestana.nombre}`,
+  });
+}
+
 function GrupoKpis({
   grupo,
   periodo,
   slugCliente,
+  enlace,
 }: {
   grupo: GrupoResumen;
   periodo: TableroCliente["periodo"];
   slugCliente?: string;
+  enlace?: (clave: string, etiqueta: string) => { href: string; etiqueta: string } | undefined;
 }) {
   const id = `grupo-resumen-${grupo.clave}`;
   return (
@@ -116,6 +159,7 @@ function GrupoKpis({
           periodo={periodo}
           moneda={grupo.moneda ?? undefined}
           kpis={grupo.kpis}
+          enlace={enlace}
         />
       ) : (
         <Card size="sm">

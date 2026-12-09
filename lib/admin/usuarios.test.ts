@@ -89,6 +89,16 @@ async function crearUsuario(email: string, rol: "admin" | "equipo" = "equipo", a
   return id;
 }
 
+const adicionalesDe = async (id: string) =>
+  (
+    await baseDeDatos
+      .select({ clientId: schema.usuariosClientes.clientId })
+      .from(schema.usuariosClientes)
+      .where(eq(schema.usuariosClientes.usuarioId, id))
+  )
+    .map((r) => r.clientId)
+    .sort();
+
 const fila = async (id: string) =>
   (await baseDeDatos.select().from(schema.usuarios).where(eq(schema.usuarios.id, id)))[0];
 
@@ -163,7 +173,7 @@ describe("invitarUsuario", () => {
     });
   });
 
-  it("cliente: guarda su cliente y siempre la sección Resumen (ignora secciones enviadas)", async () => {
+  it("cliente: guarda su cliente y siempre SECCIONES_CLIENTE (ignora secciones enviadas)", async () => {
     const c = await crearCliente();
     const { admin, nuevoId } = authFalso();
     await invitarUsuario(
@@ -175,7 +185,7 @@ describe("invitarUsuario", () => {
     expect(await fila(nuevoId)).toMatchObject({
       rol: "cliente",
       clientId: c.id,
-      secciones: ["resumen"],
+      secciones: ["resumen", "trafico", "anuncios"],
     });
   });
 
@@ -315,6 +325,71 @@ describe("invitarUsuario", () => {
     expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
   });
 
+  it("cliente con adicionales: guarda el principal y los otros workspaces", async () => {
+    const [p, a, b] = [await crearCliente(), await crearCliente(), await crearCliente()];
+    const { admin, nuevoId } = authFalso();
+    await invitarUsuario(
+      baseDeDatos,
+      admin,
+      {
+        email: "multi@marca.com",
+        rol: "cliente",
+        clienteId: p.id,
+        clientesAdicionales: [a.id, b.id],
+      },
+      ctx,
+    );
+    expect((await fila(nuevoId))?.clientId).toBe(p.id);
+    expect(await adicionalesDe(nuevoId)).toEqual([a.id, b.id].sort());
+  });
+
+  it("adicional archivado o inexistente: rechazado sin invitar", async () => {
+    const p = await crearCliente();
+    const archivado = await crearCliente(true);
+    const { admin } = authFalso();
+    await expect(
+      invitarUsuario(
+        baseDeDatos,
+        admin,
+        {
+          email: "x1@marca.com",
+          rol: "cliente",
+          clienteId: p.id,
+          clientesAdicionales: [archivado.id],
+        },
+        ctx,
+      ),
+    ).rejects.toThrow(/archivado/);
+    await expect(
+      invitarUsuario(
+        baseDeDatos,
+        admin,
+        { email: "x2@marca.com", rol: "cliente", clienteId: p.id, clientesAdicionales: [uuid()] },
+        ctx,
+      ),
+    ).rejects.toThrow(/no existe/);
+    expect(admin.auth.admin.inviteUserByEmail).not.toHaveBeenCalled();
+  });
+
+  it("si falla la inserción con adicionales, no queda nada y se compensa la cuenta nueva", async () => {
+    const p = await crearCliente();
+    const a = await crearCliente();
+    const ocupado = await crearUsuario("ocupado2@agencia.com");
+    const { admin } = authFalso({
+      invitar: async () => ({ data: { user: { id: ocupado } }, error: null }),
+    });
+    await expect(
+      invitarUsuario(
+        baseDeDatos,
+        admin,
+        { email: "otro2@marca.com", rol: "cliente", clienteId: p.id, clientesAdicionales: [a.id] },
+        ctx,
+      ),
+    ).rejects.toThrow(/No se pudo guardar/);
+    expect(admin.auth.admin.deleteUser).toHaveBeenCalledWith(ocupado);
+    expect(await adicionalesDe(ocupado)).toEqual([]);
+  });
+
   it("valida con el contrato (cliente sin cliente)", async () => {
     const { admin } = authFalso();
     await expect(
@@ -353,9 +428,94 @@ describe("actualizarUsuario", () => {
       { rol: "cliente", clienteId: c.id, secciones: ["geo"] },
       ctx,
     );
-    expect(await fila(id)).toMatchObject({ rol: "cliente", clientId: c.id, secciones: ["resumen"] });
+    expect(await fila(id)).toMatchObject({
+      rol: "cliente",
+      clientId: c.id,
+      secciones: ["resumen", "trafico", "anuncios"],
+    });
     await actualizarUsuario(baseDeDatos, id, { rol: "equipo" }, ctx);
     expect(await fila(id)).toMatchObject({ rol: "equipo", clientId: null, secciones: [] });
+  });
+
+  it("edición: añade y quita adicionales reemplazando el conjunto", async () => {
+    const [p, a, b, c] = [
+      await crearCliente(),
+      await crearCliente(),
+      await crearCliente(),
+      await crearCliente(),
+    ];
+    const id = await crearUsuario("edit-multi@agencia.com");
+    await actualizarUsuario(
+      baseDeDatos,
+      id,
+      { rol: "cliente", clienteId: p.id, clientesAdicionales: [a.id, b.id] },
+      ctx,
+    );
+    expect(await adicionalesDe(id)).toEqual([a.id, b.id].sort());
+    // Quita a, mantiene b y añade c.
+    await actualizarUsuario(
+      baseDeDatos,
+      id,
+      { rol: "cliente", clienteId: p.id, clientesAdicionales: [b.id, c.id] },
+      ctx,
+    );
+    expect(await adicionalesDe(id)).toEqual([b.id, c.id].sort());
+    // El nuevo principal estaba entre los adicionales: el contrato lo rechaza y nada cambia.
+    await expect(
+      actualizarUsuario(
+        baseDeDatos,
+        id,
+        { rol: "cliente", clienteId: b.id, clientesAdicionales: [b.id] },
+        ctx,
+      ),
+    ).rejects.toThrow();
+    expect(await adicionalesDe(id)).toEqual([b.id, c.id].sort());
+  });
+
+  it("cambiar a equipo o admin vacía los adicionales", async () => {
+    const p = await crearCliente();
+    const a = await crearCliente();
+    const id = await crearUsuario("edit-vacia@agencia.com");
+    await actualizarUsuario(
+      baseDeDatos,
+      id,
+      { rol: "cliente", clienteId: p.id, clientesAdicionales: [a.id] },
+      ctx,
+    );
+    expect(await adicionalesDe(id)).toEqual([a.id]);
+    await actualizarUsuario(baseDeDatos, id, { rol: "equipo" }, ctx);
+    expect(await adicionalesDe(id)).toEqual([]);
+    expect(await fila(id)).toMatchObject({ rol: "equipo", clientId: null });
+  });
+
+  it("adicional archivado o inexistente: rechazado y no se escribe nada", async () => {
+    const p = await crearCliente();
+    const a = await crearCliente();
+    const archivado = await crearCliente(true);
+    const id = await crearUsuario("edit-rechaza@agencia.com");
+    await actualizarUsuario(
+      baseDeDatos,
+      id,
+      { rol: "cliente", clienteId: p.id, clientesAdicionales: [a.id] },
+      ctx,
+    );
+    await expect(
+      actualizarUsuario(
+        baseDeDatos,
+        id,
+        { rol: "cliente", clienteId: p.id, clientesAdicionales: [archivado.id] },
+        ctx,
+      ),
+    ).rejects.toThrow(/archivado/);
+    await expect(
+      actualizarUsuario(
+        baseDeDatos,
+        id,
+        { rol: "cliente", clienteId: p.id, clientesAdicionales: [uuid()] },
+        ctx,
+      ),
+    ).rejects.toThrow(/no existe/);
+    expect(await adicionalesDe(id)).toEqual([a.id]);
   });
 
   it("un admin no puede quitarse el rol admin a sí mismo", async () => {
@@ -516,6 +676,40 @@ describe("listarUsuarios", () => {
       clienteNombre: c.name,
       secciones: ["seo"],
     });
+  });
+});
+
+describe("listarUsuarios con adicionales", () => {
+  it("rellena clientesAdicionales por nombre, sin archivados y [] para quien no es cliente", async () => {
+    const p = await crearCliente();
+    const [z, a] = [await crearCliente(), await crearCliente()];
+    await baseDeDatos
+      .update(schema.clients)
+      .set({ name: "Zeta adic" })
+      .where(eq(schema.clients.id, z.id));
+    await baseDeDatos
+      .update(schema.clients)
+      .set({ name: "Alfa adic" })
+      .where(eq(schema.clients.id, a.id));
+    const archivado = await crearCliente(true);
+    const id = await crearUsuario("lista-multi@marca.com");
+    const otro = await crearUsuario("lista-eq@agencia.com");
+    await actualizarUsuario(
+      baseDeDatos,
+      id,
+      { rol: "cliente", clienteId: p.id, clientesAdicionales: [z.id, a.id] },
+      ctx,
+    );
+    // El cliente adicional se archiva después: deja de listarse.
+    await baseDeDatos
+      .insert(schema.usuariosClientes)
+      .values({ usuarioId: id, clientId: archivado.id });
+    const lista = await listarUsuarios(baseDeDatos, []);
+    expect(lista.find((u) => u.id === id)?.clientesAdicionales).toEqual([
+      { id: a.id, nombre: "Alfa adic" },
+      { id: z.id, nombre: "Zeta adic" },
+    ]);
+    expect(lista.find((u) => u.id === otro)?.clientesAdicionales).toEqual([]);
   });
 });
 

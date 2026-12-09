@@ -1,12 +1,18 @@
 import type {
   CampanaAnuncios,
+  FilaAnuncio,
   Kpi,
   MetaAdsFilaDiaria,
   MetaAdsSnapshot,
+  MetaAnuncioDiario,
+  MotivoSinTablaAnuncios,
   PeriodoComparado,
-  TableroCliente,
+  RangoFechas,
+  SeccionAnunciosCompleta,
   TotalesCampanas,
+  VariacionAnuncio,
 } from "@/lib/contracts";
+import { MAX_DIAS_RANGO_ANUNCIOS, diasInclusive } from "@/lib/contracts";
 import {
   crearKpi,
   dividir,
@@ -16,11 +22,13 @@ import {
   porDescYTexto,
   serieMensual,
   suma,
+  variacion,
 } from "./kpi";
 import { enRango } from "./periodos";
 import { resultadoDeIndicador } from "./resultados-meta";
 
-export type SeccionAnunciosCalculada = NonNullable<TableroCliente["anuncios"]>;
+/** Anuncios completo (todos los KPIs, evolución y campañas): lo que calcula construirAnuncios. */
+export type SeccionAnunciosCalculada = SeccionAnunciosCompleta;
 
 export function filasMetaEnRango(meta: MetaAdsSnapshot, desde: string, hasta: string) {
   return meta.filas.filter((f) => enRango(f.fecha, desde, hasta));
@@ -195,9 +203,11 @@ function construirTablaCampanas(
     return campana;
   });
   const ordenadas = filasTabla.sort(
-    porDescYTexto(
-      (c) => c.gasto,
-      (c) => c.campana,
+    activasPrimero(
+      porDescYTexto(
+        (c) => c.gasto,
+        (c) => c.campana,
+      ),
     ),
   );
   const campanas = ordenadas.slice(0, MAX_CAMPANAS);
@@ -231,6 +241,261 @@ function construirTablaCampanas(
       visitasPerfilInstagram: total.visitasPerfilInstagram,
       visitasPaginaDestino: total.visitasPaginaDestino,
     },
+  };
+}
+
+const MAX_ANUNCIOS = 100;
+
+interface TotalesAnuncio {
+  gasto: number;
+  impresiones: number;
+  clicsEnlace: number;
+  clics: number;
+  compras: number;
+  valorCompras: number;
+  resultados: number;
+}
+
+const TOTALES_CERO: TotalesAnuncio = {
+  gasto: 0,
+  impresiones: 0,
+  clicsEnlace: 0,
+  clics: 0,
+  compras: 0,
+  valorCompras: 0,
+  resultados: 0,
+};
+
+function sumarAnuncio(filas: readonly MetaAnuncioDiario[]): TotalesAnuncio {
+  return {
+    gasto: suma(filas.map((f) => f.gasto)),
+    impresiones: suma(filas.map((f) => f.impresiones)),
+    clicsEnlace: suma(filas.map((f) => f.clicsEnlace)),
+    clics: suma(filas.map((f) => f.clics)),
+    compras: suma(filas.map((f) => f.compras)),
+    valorCompras: suma(filas.map((f) => f.valorCompras)),
+    resultados: suma(filas.map((f) => f.resultados)),
+  };
+}
+
+/** Agrupa por anuncio las filas del diario con fecha en [desde, hasta]. */
+function diarioPorAnuncio(
+  meta: MetaAdsSnapshot,
+  desde: string,
+  hasta: string,
+): Map<string, MetaAnuncioDiario[]> {
+  const mapa = new Map<string, MetaAnuncioDiario[]>();
+  for (const f of meta.anunciosDiario) {
+    if (!enRango(f.fecha, desde, hasta)) continue;
+    const lista = mapa.get(f.anuncioId);
+    if (lista) lista.push(f);
+    else mapa.set(f.anuncioId, [f]);
+  }
+  return mapa;
+}
+
+/** true si [desde, hasta] está entero dentro de la cobertura del diario por anuncio. */
+function dentroDeCobertura(meta: MetaAdsSnapshot, desde: string, hasta: string): boolean {
+  const c = meta.coberturaAnunciosDiario;
+  return c !== null && desde >= c.desde && hasta <= c.hasta;
+}
+
+function porFechaDesc(filas: readonly MetaAnuncioDiario[]): MetaAnuncioDiario[] {
+  return [...filas].sort((x, y) => (x.fecha < y.fecha ? 1 : x.fecha > y.fecha ? -1 : 0));
+}
+
+/** Variación de un ratio: null si el ratio falta en alguno de los dos periodos. */
+function variacionRatio(actual: number | null, anterior: number | null): number | null {
+  return actual === null || anterior === null ? null : variacion(actual, anterior);
+}
+
+/** Tipo de resultado de la fila más reciente con indicador no vacío ("" si no hay). */
+function tipoResultadoReciente(filasRecientesPrimero: readonly MetaAnuncioDiario[]): string {
+  return filasRecientesPrimero.find((f) => f.tipoResultado !== "")?.tipoResultado ?? "";
+}
+
+function variacionAnuncio(
+  a: TotalesAnuncio,
+  p: TotalesAnuncio,
+  tipoActual: string,
+  tipoAnterior: string,
+): VariacionAnuncio {
+  // Resultados de tipos distintos (o desconocidos) no son comparables.
+  const mismoTipo = tipoActual !== "" && tipoActual === tipoAnterior;
+  return {
+    resultados: mismoTipo ? variacion(a.resultados, p.resultados) : null,
+    costePorResultado: mismoTipo
+      ? variacionRatio(ratio(a.gasto, a.resultados), ratio(p.gasto, p.resultados))
+      : null,
+    gasto: variacion(a.gasto, p.gasto),
+    impresiones: variacion(a.impresiones, p.impresiones),
+    clicsEnlace: variacion(a.clicsEnlace, p.clicsEnlace),
+    ctr: variacionRatio(ratio(a.clicsEnlace, a.impresiones), ratio(p.clicsEnlace, p.impresiones)),
+    compras: variacion(a.compras, p.compras),
+    valorCompras: variacion(a.valorCompras, p.valorCompras),
+    roas: variacionRatio(ratio(a.valorCompras, a.gasto), ratio(p.valorCompras, p.gasto)),
+  };
+}
+
+export type TablaAnuncios = {
+  tablaAnuncios: FilaAnuncio[];
+  tablaAnunciosDisponible: boolean;
+  /** Solo si no hay tabla. */
+  motivoSinTablaAnuncios?: MotivoSinTablaAnuncios;
+  coberturaAnunciosDiario: RangoFechas | null;
+};
+
+/**
+ * Tabla de anuncios del periodo actual (máx. 100; activas primero, luego gasto desc y nombre;
+ * solo filas con impresiones > 0 o gasto > 0).
+ *
+ * 1. Rango personalizado (`personalizado` true): se reconstruye sumando `meta.anunciosDiario`.
+ *    Sin tabla si dura más de MAX_DIAS_RANGO_ANUNCIOS días (`rango_largo`), no hay diario
+ *    (`sin_historico_diario`) o el rango no cae entero en la cobertura (`fuera_de_cobertura`).
+ *    El alcance es null (nunca se suman alcances diarios). Nombre y conjunto salen de la fila
+ *    más reciente del anuncio; tipo de resultado, de la fila más reciente con indicador.
+ * 2. Preset: toma las entradas de `meta.anunciosPorRango` con desde/hasta idénticos (alcance
+ *    exacto). `tablaAnunciosDisponible` es true si hay alguna, o si el snapshot pidió ese rango
+ *    por campaña (`alcancePorCampana`; un preset sin anuncios activos da tabla vacía). Si no se
+ *    pidió: `sin_sincronizar`.
+ *
+ * Variación (presets y personalizado): si el periodo anterior está entero dentro de la
+ * cobertura del diario, cada fila lleva `variacion` = (actual − anterior) / anterior (null si
+ * el anterior es 0; en ratios, se comparan los ratios de cada periodo). Si no está cubierto:
+ * `variacion: null` en todas las filas. En presets el valor actual sale de anunciosPorRango y
+ * el anterior de la suma del diario (pueden diferir un poco por la reatribución de Meta).
+ * `resultados` y `costePorResultado` solo se comparan si el tipo de resultado coincide (el del
+ * anterior: fila más reciente con indicador no vacío); si difiere o alguno es "", van null.
+ */
+export function construirTablaAnuncios(
+  meta: MetaAdsSnapshot,
+  periodo: PeriodoComparado,
+): TablaAnuncios {
+  const cobertura = meta.coberturaAnunciosDiario;
+  const sinTabla = (motivo: MotivoSinTablaAnuncios): TablaAnuncios => ({
+    tablaAnuncios: [],
+    tablaAnunciosDisponible: false,
+    motivoSinTablaAnuncios: motivo,
+    coberturaAnunciosDiario: cobertura,
+  });
+  const personalizado = periodo.personalizado === true;
+
+  if (personalizado) {
+    if (diasInclusive(periodo.desde, periodo.hasta) > MAX_DIAS_RANGO_ANUNCIOS)
+      return sinTabla("rango_largo");
+    if (cobertura === null) return sinTabla("sin_historico_diario");
+    if (!dentroDeCobertura(meta, periodo.desde, periodo.hasta))
+      return sinTabla("fuera_de_cobertura");
+  }
+
+  const mismoRango = (r: { desde: string; hasta: string }) =>
+    r.desde === periodo.desde && r.hasta === periodo.hasta;
+  const delRango = meta.anunciosPorRango.filter(mismoRango);
+  if (!personalizado) {
+    const esPreset = periodo.preset !== undefined;
+    const disponible = delRango.length > 0 || (esPreset && meta.alcancePorCampana.some(mismoRango));
+    if (!disponible) return sinTabla("sin_sincronizar");
+  }
+
+  const campanas = new Map(meta.campanas.map((c) => [c.campanaId, c.nombre]));
+  const info = new Map(meta.anuncios.map((x) => [x.anuncioId, x]));
+  const anterior = dentroDeCobertura(meta, periodo.anteriorDesde, periodo.anteriorHasta)
+    ? diarioPorAnuncio(meta, periodo.anteriorDesde, periodo.anteriorHasta)
+    : null;
+
+  interface Base {
+    anuncioId: string;
+    anuncio: string;
+    conjunto: string;
+    campanaId: string;
+    tipoResultado: string;
+    alcance: number | null;
+    t: TotalesAnuncio;
+  }
+  let bases: Base[];
+  if (personalizado) {
+    bases = [...diarioPorAnuncio(meta, periodo.desde, periodo.hasta)].map(([anuncioId, filas]) => {
+      const recientesPrimero = porFechaDesc(filas);
+      const reciente = recientesPrimero[0]!;
+      return {
+        anuncioId,
+        anuncio: reciente.anuncio,
+        conjunto: reciente.conjunto,
+        campanaId: reciente.campanaId,
+        tipoResultado: tipoResultadoReciente(recientesPrimero),
+        alcance: null,
+        t: sumarAnuncio(filas),
+      };
+    });
+  } else {
+    bases = delRango.map((a) => ({
+      anuncioId: a.anuncioId,
+      anuncio: a.anuncio,
+      conjunto: a.conjunto,
+      campanaId: a.campanaId,
+      tipoResultado: a.tipoResultado,
+      alcance: a.alcance,
+      t: {
+        gasto: a.gasto,
+        impresiones: a.impresiones,
+        clicsEnlace: a.clicsEnlace,
+        clics: a.clics,
+        compras: a.compras,
+        valorCompras: a.valorCompras,
+        resultados: a.resultados,
+      },
+    }));
+  }
+
+  const filas = bases
+    .filter((b) => b.t.impresiones > 0 || b.t.gasto > 0)
+    .map((b): FilaAnuncio => {
+      const datos = info.get(b.anuncioId);
+      const t = b.t;
+      const previas = anterior?.get(b.anuncioId);
+      return {
+        anuncioId: b.anuncioId,
+        anuncio: b.anuncio,
+        conjunto: b.conjunto,
+        campanaId: b.campanaId,
+        campana: campanas.get(b.campanaId) ?? "",
+        estado: datos?.estado ?? null,
+        miniatura: datos?.miniatura ?? null,
+        miniaturaGrande: datos?.miniaturaGrande ?? null,
+        enlaces: datos?.enlaces ?? { instagram: null, facebook: null, vistaPrevia: null },
+        resultado: b.tipoResultado !== "" ? resultadoDeIndicador(b.tipoResultado) : null,
+        resultados: t.resultados,
+        costePorResultado: ratio(t.gasto, t.resultados),
+        gasto: t.gasto,
+        impresiones: t.impresiones,
+        alcance: b.alcance,
+        clicsEnlace: t.clicsEnlace,
+        ctr: ratio(t.clicsEnlace, t.impresiones),
+        compras: t.compras,
+        valorCompras: t.valorCompras,
+        roas: ratio(t.valorCompras, t.gasto),
+        variacion: anterior
+          ? variacionAnuncio(
+              t,
+              previas ? sumarAnuncio(previas) : TOTALES_CERO,
+              b.tipoResultado,
+              tipoResultadoReciente(porFechaDesc(previas ?? [])),
+            )
+          : null,
+      };
+    })
+    .sort(
+      activasPrimero(
+        porDescYTexto(
+          (f) => f.gasto,
+          (f) => f.anuncio,
+        ),
+      ),
+    );
+  return {
+    tablaAnuncios: filas.slice(0, MAX_ANUNCIOS),
+    tablaAnunciosDisponible: true,
+    coberturaAnunciosDiario: cobertura,
   };
 }
 
@@ -309,5 +574,16 @@ export function construirAnuncios(
     campanas,
     totalesCampanas,
     presupuestoVisible: true,
+    ...construirTablaAnuncios(meta, periodo),
   };
+} /**
+ * Comparador: primero lo ACTIVO (estado "activa") y, dentro de cada grupo, `resto`. Lo usan las
+ * tablas de campañas y de anuncios (el corte de 100 se aplica después: una activa con poco
+ * gasto entra antes que una pausada con mucho).
+ */
+export function activasPrimero<T extends { estado?: string | null }>(
+  resto: (a: T, b: T) => number,
+): (a: T, b: T) => number {
+  const rango = (t: T) => (t.estado === "activa" ? 0 : 1);
+  return (a, b) => rango(a) - rango(b) || resto(a, b);
 }

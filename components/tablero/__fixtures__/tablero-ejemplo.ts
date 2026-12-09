@@ -1,4 +1,4 @@
-import type { Kpi, KpiResumen, SerieMensual, TableroCliente } from "@/lib/contracts";
+import type { Kpi, KpiResumen, SerieMensual, SeriePeriodo, TableroCliente } from "@/lib/contracts";
 
 /**
  * Fixture de TableroCliente para desarrollar y testear la UI sin lib/rules ni lib/sources.
@@ -67,6 +67,19 @@ function serie(
       }
       return { mes, valor: Math.round(valor * factor) / factor };
     }),
+  };
+}
+
+/** Serie mensual del fixture convertida al formato por periodo (granularidad mes). */
+function seriePeriodo(...args: Parameters<typeof serie>): SeriePeriodo {
+  const { clave, etiqueta, formato, puntos } = serie(...args);
+  return {
+    clave,
+    etiqueta,
+    formato,
+    granularidad: "mes",
+    puntos: puntos.map((p) => ({ x: p.mes, valor: p.valor })),
+    parcial: puntos.at(-1)?.mes,
   };
 }
 
@@ -266,10 +279,10 @@ export const tableroEjemplo: TableroCliente = {
       tasaConversion: kpi("Tasa de conversión", 0.0208, 0.0196, "porcentaje"),
     },
     evolucion: [
-      serie("usuarios", "Usuarios", "entero", 9800, 15200),
-      serie("sesiones", "Sesiones", "entero", 13200, 21400),
-      serie("conversiones", "Conversiones", "entero", 260, 440),
-      serie("ingresos", "Ingresos", "moneda", 5200000, 10100000),
+      seriePeriodo("usuarios", "Usuarios", "entero", 9800, 15200),
+      seriePeriodo("sesiones", "Sesiones", "entero", 13200, 21400),
+      seriePeriodo("conversiones", "Conversiones", "entero", 260, 440),
+      seriePeriodo("ingresos", "Ingresos", "moneda", 5200000, 10100000),
     ],
     canales: [
       { canal: "Búsqueda orgánica", sesiones: 7940, proporcion: 0.401 },

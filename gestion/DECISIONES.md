@@ -208,3 +208,63 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 - (c) View Transitions sin flag experimental, solo en el contenido, y respetando prefers-reduced-motion.
 - (d) Tour: se muestra automáticamente al rol cliente cuando tour_visto_en es NULL (también a los clientes que ya existen, porque para ellos es nuevo). Se marca como visto al terminar o al cerrar. Cualquiera puede relanzarlo con «Ver recorrido». Los pasos cuyo elemento no está en el DOM se omiten.
 - (e) Los textos de ayuda y del tour van en la UI, porque son textos y no cálculos.
+
+## 2026-12-02 · Tráfico web y Anuncios visibles para el rol cliente (versión simplificada)
+**Decisión:**
+- (a) El rol cliente ve la sección Tráfico web de su workspace, pero solo si GA4 está conectado. Si no lo está, ni la pestaña ni la ruta existen (responde 404). `SECCIONES_CLIENTE = ["resumen", "trafico", "anuncios"]` en `lib/contracts/acceso.ts`; `puedeVerSeccionConectada` en `lib/auth/autorizacion.ts`.
+- (b) El servidor (`traficoParaCliente` en `lib/tablero.ts`) quita las métricas internas que confunden o alarman: tiempo de interacción, ingresos (KPI y serie), agregados a favoritos, tasa de conversión, vistas de producto y tiempo medio por página. También quita los pasos del embudo (carrito, checkout, compras) cuando valen 0 o no tienen dato. Esos campos son opcionales en `SeccionTrafico`; la agencia usa `SeccionTraficoCompleta`.
+- (c) Corregido para todos los roles: las gráficas de Tráfico ignoraban el filtro de periodo y siempre mostraban 12 meses. Ahora usan `SeriePeriodo`: por día si el periodo dura ≤ 92 días, si no por mes. Se recortan a la cobertura del histórico (inicio y final). El Resumen sigue con su evolución mensual de 12 meses.
+- (e) Anuncios: igual que Tráfico, solo si Meta Ads está conectado (la demo no lo trae). `anunciosParaCliente` deja SOLO alcance, impresiones y clics en enlaces (lista blanca): sin gasto, CTR, CPC, CPM, compras, valor, ROAS ni coste por compra, sin evolución y sin tabla de campañas. Esos campos son opcionales en `SeccionAnuncios`; la agencia usa `SeccionAnunciosCompleta`.
+- (f) Tabla por anuncio (T-91..T-97): totales por anuncio solo para los periodos predefinidos (Insights level=ad por rango; datos y miniatura por /act_X/ads con filtering por id y effective_status: `?ids=` está obsoleto en v26). Agencia: panel con pestañas Campañas | Anuncios, vínculo campaña → sus anuncios, activas primero y luego por gasto. Cliente: solo la tabla de Anuncios, SOLO anuncios activos, ordenada por impresiones, con anuncio, conjunto, campaña, miniatura, resultados, impresiones, alcance, clics, CTR y compras; sin gasto, coste por resultado, valor de compras, ROAS, presupuesto ni estado, y sin los resultados de mensajes ni de visitas a la página de destino. Miniaturas solo de fbcdn.net.
+- (g) Resumen del cliente: el grupo Tráfico web (GA4) no muestra "Usuarios orgánicos" (quedan Usuarios, Sesiones, Usuarios nuevos y Sesiones orgánicas: 4 tarjetas, una fila). Se recorta en `resumenParaCliente`; la agencia lo conserva.
+- (d) Pendiente aceptado: la pestaña se decide con una comprobación ligera (fila sincronizada de GA4 o de Meta Ads) y la página vuelve a comprobarlo con el snapshot validado. Si el snapshot es inválido, el cliente puede ver la pestaña y recibir 404.
+
+**Por qué:** el cliente puede ver su tráfico sin recibir cifras que se malinterpretan o generan alarma; el filtro de periodo debe aplicarse también a Tráfico.
+
+**Descartado:** ocultar las métricas solo en la UI según el rol (los datos llegarían igual al navegador; los permisos se deciden en el servidor). Mantener la evolución de 12 meses en Tráfico (contradice el filtro de periodo que el usuario elige).
+
+## 2026-12-04 · Histórico diario por anuncio con ventana móvil de 120 días
+**Decisión:**
+- (a) Tabla meta_ads_anuncios_diario (cliente × día × anuncio con actividad) en una ventana MÓVIL de 120 días hasta ayer: rangos personalizados de hasta 60 días para la tabla por anuncio, más su periodo anterior de igual duración. La sync purga lo anterior a la ventana y vuelve a pedir los últimos 28 días (reatribución de Meta).
+- (b) La cobertura (días realmente pedidos) se persiste en meta_ads_anuncios_diario_cobertura: un día sin filas significa sin actividad, no un hueco.
+- (c) Los nombres de anuncio y de conjunto van en cada fila diaria: los anuncios archivados o eliminados no vuelven en /ads (unos ~60 bytes más por fila; el total estimado es de ~360 B/fila, unos 10–60 MB con 10–30 clientes).
+- (d) En un rango personalizado, el alcance por anuncio es null (la UI muestra "—"): el alcance diario no es sumable y no se consulta a Meta en cada render. Los presets conservan el alcance exacto de meta_ads_anuncios_periodo.
+- (e) Variación por anuncio frente al anterior, calculada en lib/rules desde el diario. Es null si el anterior no está entero en la cobertura (p. ej. preset 90d). El cliente solo recibe la variación de resultados, impresiones, clics en enlace, CTR y compras.
+- (f) Fuera de la ventana o con más de 60 días no hay tabla y se indica el motivo (rango_largo, fuera_de_cobertura, sin_historico_diario, sin_sincronizar).
+
+**Por qué:** filtrar la tabla de anuncios por rangos personalizados y compararla sin que la base crezca sin límite.
+
+**Descartado:** guardar los últimos 60 días de cada anuncio para siempre (crece con cada anuncio nuevo); pedir el alcance a Meta por rango en cada render (latencia y uso del token en la vista); una ventana de 60 días (no permitiría comparar).
+
+## 2026-12-04 (b) · Credencial de Meta propia por cliente, en Vault
+**Decisión:**
+- (a) Se amplía la decisión del 2026-11-27: el caso normal sigue siendo el usuario del sistema de la agencia (META_SYSTEM_USER_TOKEN), pero un cliente que no comparte su cuenta con el Business Manager de Kromáticos puede conectarse con un token propio (otra app de Meta). Primer caso: La Internacional, que solo tiene Meta.
+- (b) El token (y el secreto de la app, opcional) se guarda como JSON en Supabase Vault; data_sources.secret_id apunta a él (migración 0017: secret_id opcional en meta_ads). El trigger existente borra el secreto al rotarlo o al borrar la fuente. lib/vault.ts es la única puerta a Vault.
+- (c) Si la app del cliente exige appsecret_proof, se envía el HMAC-SHA256 del token en cada petición. El token va siempre en la cabecera Authorization, nunca en URL, logs ni UI.
+- (d) Cambiar solo la credencial conserva los datos; cambiar de cuenta borra todas las tablas meta_ads_* del cliente.
+
+**Por qué:** hay clientes que no comparten su cuenta publicitaria con la agencia; los secretos de clientes solo pueden vivir en Vault (regla 1).
+
+**Descartado:** un token por cliente en variables de entorno (no escala y requiere redeploy); guardar el token en data_sources.config (no es secreto en reposo).
+
+## 2026-12-04 (c) · Un usuario cliente puede ver varios workspaces
+**Decisión:**
+- (a) Un usuario de rol cliente puede tener varios workspaces: el principal sigue en usuarios.client_id (al que entra por defecto) y los adicionales van en la tabla usuarios_clientes (RLS, cascada al borrar el usuario o el cliente). El principal nunca se repite entre los adicionales.
+- (b) puedeVerCliente decide con la lista completa (clienteIds) y listarClientes devuelve solo esos. En cada workspace sigue viendo la versión simplificada (sin inversión, sin Conexiones).
+- (c) Con un workspace va directo a él; con varios ve una cartera solo con los suyos.
+- (d) Se gestiona en /admin/usuarios («Otros clientes que puede ver»). Al pasar a rol agencia se borran sus adicionales.
+- (e) Un adicional cuyo cliente se archiva conserva su fila pero deja de dar acceso: las listas y la cabecera filtran los archivados, igual que con el principal. Si el cliente se reactiva, el acceso vuelve. La base no impide que el principal se repita en usuarios_clientes; lo garantiza lib/admin, y la lectura quita duplicados.
+
+**Por qué:** hay personas que llevan varias marcas (primer caso: Beco y La Internacional) y no deben ver los datos internos de la agencia.
+
+**Descartado:** darles rol equipo (verían todos los clientes, el gasto y Conexiones); una cuenta por cliente (el email es único y obliga a cambiar de sesión); una columna uuid[] en usuarios (sin claves foráneas ni cascada).
+
+## 2026-12-09 · Sincronización diaria programada con Vercel Schedules
+**Decisión:**
+- (a) Dos schedules estáticos en vercel.json, zona America/Caracas, sobre una función privada (`app/api/sync-diaria`, trigger `schedule/v1beta`): `sync-diaria` sincroniza todas las fuentes activas de GA4 y Meta Ads de clientes no archivados; `sync-repaso`, dos horas después, solo las que hoy no se sincronizaron bien.
+- (b) La lógica vive en lib/sources/sync-programada.ts y reutiliza sincronizarGa4/sincronizarMetaAds (incrementales, con lock por cliente): concurrencia 2 y un try/catch por fuente. No pasa por requireAgencia porque no hay usuario; nunca se expone como Server Action ni ruta pública.
+- (c) Hora de prueba 09:30 / 11:30; cuando se verifique pasa a 06:00 / 08:00 cambiando solo el cron (sin renombrar los schedules, que perderían su historial).
+
+**Por qué:** los datos deben estar frescos al empezar el día sin que nadie pulse "Sincronizar"; las funciones programadas no se reintentan, de ahí el repaso.
+
+**Descartado:** `crons` (legado) o un schedule de tipo `path` (ruta pública protegida con CRON_SECRET); node-cron o setInterval (no funcionan en serverless); Vercel Queues por fuente (aún no hace falta, sí si se acerca al límite de duración de la función).

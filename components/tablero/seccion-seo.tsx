@@ -19,6 +19,7 @@ import {
 } from "./formato";
 import { GraficosEvolucion } from "./graficos-evolucion";
 import { EncabezadoSeccion, Panel, SeccionSinConectar, SinDatos } from "./seccion";
+import { DesplazarAlAncla } from "./anclas";
 import { RejillaKpis } from "./tarjeta-kpi";
 
 /** 2. Posicionamiento en Google (Search Console). */
@@ -42,13 +43,22 @@ export function SeccionSeo({
   const k = seo.kpis;
   return (
     <section aria-labelledby="titulo-seo" className="flex flex-col gap-6">
+      <DesplazarAlAncla />
       <EncabezadoSeccion
         id="titulo-seo"
         titulo="Posicionamiento en Google"
         descripcion="Cómo aparece el sitio en los resultados de búsqueda de Google."
         fuentes={[{ nombre: "Search Console", actualizacion: actualizacion.gsc }]}
       />
-      <RejillaKpis periodo={periodo} kpis={[k.clics, k.impresiones, k.ctr, k.posicionMedia]} />
+      <RejillaKpis
+        periodo={periodo}
+        kpis={[
+          { ...k.clics, anclas: ["clicsOrganicos"] },
+          { ...k.impresiones, anclas: ["impresiones"] },
+          { ...k.ctr, anclas: ["ctr"] },
+          { ...k.posicionMedia, anclas: ["posicionMedia"] },
+        ]}
+      />
       <GraficosEvolucion series={seo.evolucion} mesParcial={periodo.mesParcial} />
       <ExploradorPalabrasClave palabras={seo.palabrasClave} mesParcial={periodo.mesParcial} />
 

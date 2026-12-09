@@ -5,16 +5,20 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
-import type {
-  FuenteMetaAds,
-  MetaAdsConsulta,
-  MetaAdsFilaDiaria,
-  MetaCampana,
+import {
+  type FuenteMetaAds,
+  type MetaAdsConsulta,
+  type MetaAdsFilaDiaria,
+  MetaAdsSnapshot,
+  type MetaAnuncio,
+  type MetaAnuncioDiario,
+  type MetaAnuncioPeriodo,
+  type MetaCampana,
 } from "@/lib/contracts";
 import { ErrorMetaAds } from "./meta-ads-errores";
 import type { FuenteMetaAdsExtendida } from "./meta-ads";
 import { leerSnapshotMetaAds } from "./meta-ads-lectura";
-import { datosParaLog, hoyEnZona, sincronizarMetaAds } from "./meta-ads-sync";
+import { datosParaLog, hoyEnZona, rangoDiarioAnuncios, sincronizarMetaAds } from "./meta-ads-sync";
 
 const pg = new PGlite();
 const baseDeDatos = drizzle(pg, { schema });
@@ -73,7 +77,15 @@ function fuenteFalsa(
   filas: MetaAdsFilaDiaria[] | Error,
   alAcabar?: () => Promise<void>,
   zona?: string,
-  extra: { campanas?: MetaCampana[]; alcanceCampanas?: Record<string, number> } = {},
+  extra: {
+    campanas?: MetaCampana[];
+    alcanceCampanas?: Record<string, number>;
+    /** Totales por anuncio: se devuelven una vez por cada rango de rangosAlcanceCampanas. */
+    anunciosPeriodo?: Omit<MetaAnuncioPeriodo, "desde" | "hasta">[];
+    anuncios?: MetaAnuncio[];
+    /** Diario por anuncio: se devuelven solo los días de rangoAnunciosDiario. */
+    anunciosDiario?: MetaAnuncioDiario[];
+  } = {},
 ) {
   const consultas: MetaAdsConsulta[] = [];
   const fuente: FuenteMetaAds & { obtenerCuenta?: FuenteMetaAdsExtendida["obtenerCuenta"] } = {
@@ -101,6 +113,17 @@ function fuenteFalsa(
             alcance,
           })),
         ),
+        anunciosPorRango: (c.rangosAlcanceCampanas ?? []).flatMap((r) =>
+          (extra.anunciosPeriodo ?? []).map((a) => ({ ...a, ...r })),
+        ),
+        anuncios: extra.anuncios ?? [],
+        anunciosDiario: c.rangoAnunciosDiario
+          ? (extra.anunciosDiario ?? []).filter(
+              (a) =>
+                a.fecha >= c.rangoAnunciosDiario!.desde && a.fecha <= c.rangoAnunciosDiario!.hasta,
+            )
+          : [],
+        coberturaAnunciosDiario: c.rangoAnunciosDiario ?? null,
         obtenidoEn: new Date().toISOString(),
       };
       await alAcabar?.();
@@ -143,6 +166,108 @@ const TIPOS_ESPERADOS = [
     `${p}:anterior`,
   ]),
 ].sort();
+
+const anuncioPeriodo = (
+  id: string,
+  gasto: number,
+): Omit<MetaAnuncioPeriodo, "desde" | "hasta"> => ({
+  anuncioId: id,
+  anuncio: "Anuncio " + id,
+  conjunto: "Conjunto",
+  campanaId: "111",
+  gasto,
+  impresiones: 1000,
+  alcance: 800,
+  clicsEnlace: 20,
+  clics: 30,
+  compras: 2,
+  valorCompras: 99.5,
+  resultados: 2,
+  tipoResultado: "actions:purchase",
+});
+
+describe("anuncios: guardar y leer", () => {
+  const anuncios: MetaAnuncio[] = [
+    {
+      anuncioId: "9001",
+      nombre: "Anuncio 9001",
+      campanaId: "111",
+      estado: "activa",
+      miniatura: "https://scontent.xx.fbcdn.net/a.jpg?oh=1",
+      miniaturaGrande: "https://scontent.xx.fbcdn.net/a-grande.jpg?oh=2",
+      enlaces: {
+        instagram: "https://www.instagram.com/p/AbCdEfG123/",
+        facebook: "https://www.facebook.com/100000000000001_120000000000001",
+        vistaPrevia: "https://fb.me/1AbCdEfGh",
+      },
+    },
+    {
+      anuncioId: "9002",
+      nombre: "Anuncio 9002",
+      campanaId: "111",
+      estado: "en_pausa",
+      miniatura: null,
+      miniaturaGrande: null,
+      enlaces: { instagram: null, facebook: null, vistaPrevia: null },
+    },
+  ];
+  const extra = {
+    anunciosPeriodo: [anuncioPeriodo("9001", 40.25), anuncioPeriodo("9002", 10)],
+    anuncios,
+  };
+
+  it("ida y vuelta: lo guardado se lee igual en anunciosPorRango y anuncios", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente, consultas } = fuenteFalsa([fila("2026-11-25")], undefined, undefined, extra);
+    await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA });
+
+    const periodo = await baseDeDatos
+      .select()
+      .from(schema.metaAdsAnunciosPeriodo)
+      .where(eq(schema.metaAdsAnunciosPeriodo.clientId, clientId));
+    // Una fila por (anuncio, tipo '<preset>:actual'): 2 anuncios x 5 presets.
+    expect(periodo).toHaveLength(10);
+    expect(new Set(periodo.map((a) => a.tipo))).toEqual(
+      new Set(["7d", "28d", "90d", "este_mes", "mes_pasado"].map((p) => p + ":actual")),
+    );
+
+    const leido = await leerSnapshotMetaAds({ clientId, baseDeDatos });
+    const s = leido!.snapshot;
+    expect(s.anuncios).toEqual(anuncios);
+    const rangos = consultas[0]!.rangosAlcanceCampanas ?? [];
+    // Sin repetir (anuncio, rango): coincide con lo que devolvió la fuente.
+    expect(s.anunciosPorRango).toHaveLength(rangos.length * 2);
+    const r = rangos[0]!;
+    expect(s.anunciosPorRango.find((a) => a.anuncioId === "9001" && a.desde === r.desde)).toEqual({
+      ...anuncioPeriodo("9001", 40.25),
+      ...r,
+    });
+  });
+
+  it("una sincronización posterior reemplaza ambas tablas enteras", async () => {
+    const clientId = await nuevoCliente();
+    const primera = fuenteFalsa([fila("2026-11-25")], undefined, undefined, extra);
+    await sincronizarMetaAds({ clientId, fuente: primera.fuente, baseDeDatos, ahora: AHORA });
+    const segunda = fuenteFalsa([fila("2026-11-25")], undefined, undefined, {
+      anunciosPeriodo: [anuncioPeriodo("9002", 5)],
+      anuncios: [anuncios[1]!],
+    });
+    await sincronizarMetaAds({ clientId, fuente: segunda.fuente, baseDeDatos, ahora: DESPUES });
+
+    const s = (await leerSnapshotMetaAds({ clientId, baseDeDatos }))!.snapshot;
+    expect(s.anuncios.map((a) => a.anuncioId)).toEqual(["9002"]);
+    expect(new Set(s.anunciosPorRango.map((a) => a.anuncioId))).toEqual(new Set(["9002"]));
+  });
+
+  it("sin anuncios sincronizados se lee [] sin fallar", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente } = fuenteFalsa([fila("2026-11-25")]);
+    await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA });
+    const s = (await leerSnapshotMetaAds({ clientId, baseDeDatos }))!.snapshot;
+    expect(s.anunciosPorRango).toEqual([]);
+    expect(s.anuncios).toEqual([]);
+  });
+});
 
 describe("sincronizarMetaAds", () => {
   it("deduplica los rangos pedidos (este_mes = 28d el día 29) y guarda una fila por tipo", async () => {
@@ -539,5 +664,217 @@ describe("sin fila histórico (tras la migración 0009)", () => {
     // Sin rellenar sería 2026-10-29 (solape de 28 días).
     expect(consultas[0]!.desde).toBe("2025-12-01");
     expect(await leerSnapshotMetaAds({ clientId, baseDeDatos })).not.toBeNull();
+  });
+});
+
+const anuncioDia = (fecha: string, id = "9001", gasto = 5): MetaAnuncioDiario => ({
+  fecha,
+  anuncioId: id,
+  anuncio: "Anuncio " + id,
+  conjunto: "Conjunto",
+  campanaId: "111",
+  gasto,
+  impresiones: 100,
+  alcance: 80,
+  clicsEnlace: 4,
+  clics: 6,
+  compras: 1,
+  valorCompras: 20,
+  resultados: 1,
+  tipoResultado: "actions:purchase",
+});
+const diarioDe = (clientId: string) =>
+  baseDeDatos
+    .select()
+    .from(schema.metaAdsAnunciosDiario)
+    .where(eq(schema.metaAdsAnunciosDiario.clientId, clientId));
+const coberturaDe = async (clientId: string) =>
+  (
+    await baseDeDatos
+      .select()
+      .from(schema.metaAdsAnunciosDiarioCobertura)
+      .where(eq(schema.metaAdsAnunciosDiarioCobertura.clientId, clientId))
+  )[0];
+
+describe("rangoDiarioAnuncios", () => {
+  const ventana = { desde: "2026-07-29", hasta: "2026-11-25" };
+  it("sin cobertura: la ventana entera de 120 días hasta ayer", () => {
+    expect(rangoDiarioAnuncios("2026-11-25", null)).toEqual({ ventana, pedido: ventana });
+  });
+  it("cobertura que no llega al inicio de la ventana: la ventana entera", () => {
+    const r = rangoDiarioAnuncios("2026-11-25", { desde: "2026-07-30", hasta: "2026-11-24" });
+    expect(r.pedido).toEqual(ventana);
+  });
+  it("cobertura vieja que acabó antes de la ventana (hueco): la ventana entera", () => {
+    const r = rangoDiarioAnuncios("2026-11-25", { desde: "2026-01-01", hasta: "2026-07-01" });
+    expect(r.pedido).toEqual(ventana);
+  });
+  it("cobertura vigente: solo desde el solape de 28 días hasta ayer", () => {
+    const r = rangoDiarioAnuncios("2026-11-26", { desde: "2026-07-29", hasta: "2026-11-25" });
+    expect(r.ventana).toEqual({ desde: "2026-07-30", hasta: "2026-11-26" });
+    expect(r.pedido).toEqual({ desde: "2026-10-29", hasta: "2026-11-26" });
+  });
+  it("el solape nunca empieza antes de la ventana", () => {
+    // Cobertura cuyo fin queda a menos de 28 días del inicio de la ventana.
+    const r = rangoDiarioAnuncios("2026-11-25", { desde: "2026-07-01", hasta: "2026-08-05" });
+    expect(r.pedido).toEqual({ desde: "2026-07-29", hasta: "2026-11-25" });
+  });
+  it("cobertura de hoy mismo (misma fecha): pide desde el solape hasta ayer", () => {
+    const r = rangoDiarioAnuncios("2026-11-25", { desde: "2026-07-29", hasta: "2026-11-25" });
+    expect(r.pedido).toEqual({ desde: "2026-10-29", hasta: "2026-11-25" });
+  });
+});
+
+describe("diario por anuncio: sync y lectura", () => {
+  it("primera sync: pide la ventana de 120 días hasta ayer y guarda filas y cobertura", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente, consultas } = fuenteFalsa([fila("2026-11-25")], undefined, undefined, {
+      anunciosDiario: [anuncioDia("2026-11-20"), anuncioDia("2026-08-01", "9002")],
+    });
+    await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA });
+
+    expect(consultas[0]!.rangoAnunciosDiario).toEqual({ desde: "2026-07-29", hasta: "2026-11-25" });
+    expect(await diarioDe(clientId)).toHaveLength(2);
+    const cobertura = await coberturaDe(clientId);
+    expect(cobertura).toMatchObject({ desde: "2026-07-29", hasta: "2026-11-25" });
+    expect(cobertura!.syncedAt.toISOString()).toBe(AHORA.toISOString());
+
+    const s = (await leerSnapshotMetaAds({ clientId, baseDeDatos }))!.snapshot;
+    expect(s.coberturaAnunciosDiario).toEqual({ desde: "2026-07-29", hasta: "2026-11-25" });
+    expect(s.anunciosDiario).toEqual([anuncioDia("2026-08-01", "9002"), anuncioDia("2026-11-20")]);
+  });
+
+  it("incremental: pide desde el solape, reemplaza ese tramo, respeta lo anterior y purga lo que sale", async () => {
+    const clientId = await nuevoCliente();
+    const primera = fuenteFalsa([fila("2026-11-25")], undefined, undefined, {
+      anunciosDiario: [
+        anuncioDia("2026-07-29", "9001"), // saldrá de la ventana al día siguiente
+        anuncioDia("2026-10-01", "9001", 5), // anterior al solape: no se toca
+        anuncioDia("2026-11-20", "9001", 5),
+      ],
+    });
+    await sincronizarMetaAds({ clientId, fuente: primera.fuente, baseDeDatos, ahora: AHORA });
+
+    const segunda = fuenteFalsa([fila("2026-11-25")], undefined, undefined, {
+      anunciosDiario: [
+        anuncioDia("2026-10-01", "9001", 999), // fuera del tramo pedido: la fuente no lo devuelve
+        anuncioDia("2026-11-20", "9001", 77), // dentro del solape: se reemplaza
+        anuncioDia("2026-11-26", "9002", 3), // nuevo
+      ],
+    });
+    await sincronizarMetaAds({ clientId, fuente: segunda.fuente, baseDeDatos, ahora: DESPUES });
+
+    expect(segunda.consultas[0]!.rangoAnunciosDiario).toEqual({
+      desde: "2026-10-29",
+      hasta: "2026-11-26",
+    });
+    const filas = await diarioDe(clientId);
+    expect(filas.map((f) => f.date).sort()).toEqual(["2026-10-01", "2026-11-20", "2026-11-26"]);
+    expect(filas.find((f) => f.date === "2026-10-01")?.spend).toBe(5);
+    expect(filas.find((f) => f.date === "2026-11-20")?.spend).toBe(77);
+    expect(await coberturaDe(clientId)).toMatchObject({ desde: "2026-07-30", hasta: "2026-11-26" });
+  });
+
+  it("cobertura que no llega al inicio de la ventana: pide la ventana entera", async () => {
+    const clientId = await nuevoCliente();
+    await baseDeDatos.insert(schema.metaAdsAnunciosDiarioCobertura).values({
+      clientId,
+      desde: "2026-09-01",
+      hasta: "2026-11-25",
+      syncedAt: new Date("2026-11-20T00:00:00Z"),
+    });
+    const { fuente, consultas } = fuenteFalsa([fila("2026-11-25")], undefined, undefined, {
+      anunciosDiario: [anuncioDia("2026-08-15")],
+    });
+    await sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA });
+    expect(consultas[0]!.rangoAnunciosDiario).toEqual({ desde: "2026-07-29", hasta: "2026-11-25" });
+    expect(await diarioDe(clientId)).toHaveLength(1);
+  });
+
+  it("si la fuente no devuelve la cobertura pedida, no se guarda nada (todo o nada)", async () => {
+    const clientId = await nuevoCliente();
+    const { fuente } = fuenteFalsa([fila("2026-11-25")]);
+    const original = fuente.obtenerDiario;
+    fuente.obtenerDiario = async (c) => ({
+      ...(await original(c)),
+      coberturaAnunciosDiario: null,
+    });
+    await expect(
+      sincronizarMetaAds({ clientId, fuente, baseDeDatos, ahora: AHORA }),
+    ).rejects.toBeInstanceOf(ErrorMetaAds);
+    expect(await coberturaDe(clientId)).toBeUndefined();
+    expect(await filasDe(clientId)).toHaveLength(0);
+  });
+
+  it("una sync omitida (otra más reciente ya escribió) no toca el diario ni la cobertura", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarMetaAds({
+      clientId,
+      fuente: fuenteFalsa([fila("2026-11-25")], undefined, undefined, {
+        anunciosDiario: [anuncioDia("2026-11-20")],
+      }).fuente,
+      baseDeDatos,
+      ahora: DESPUES,
+    });
+    const vieja = fuenteFalsa([fila("2026-11-25")], undefined, undefined, {
+      anunciosDiario: [anuncioDia("2026-11-20", "9001", 999)],
+    });
+    const r = await sincronizarMetaAds({
+      clientId,
+      fuente: vieja.fuente,
+      baseDeDatos,
+      ahora: AHORA,
+    });
+    expect(r.omitida).toBe(true);
+    expect((await diarioDe(clientId))[0]?.spend).toBe(5);
+    expect(await coberturaDe(clientId)).toMatchObject({ hasta: "2026-11-26" });
+  });
+
+  it("lectura sin cobertura: [] y null, y el snapshot cumple el contrato", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarMetaAds({
+      clientId,
+      fuente: fuenteFalsa([fila("2026-11-25")]).fuente,
+      baseDeDatos,
+      ahora: AHORA,
+    });
+    // Simula un cliente sincronizado antes de la migración.
+    await baseDeDatos
+      .delete(schema.metaAdsAnunciosDiarioCobertura)
+      .where(eq(schema.metaAdsAnunciosDiarioCobertura.clientId, clientId));
+    const s = (await leerSnapshotMetaAds({ clientId, baseDeDatos }))!.snapshot;
+    expect(s.anunciosDiario).toEqual([]);
+    expect(s.coberturaAnunciosDiario).toBeNull();
+    expect(MetaAdsSnapshot.safeParse(s).success).toBe(true);
+  });
+
+  it("lectura: no devuelve filas fuera de la cobertura", async () => {
+    const clientId = await nuevoCliente();
+    await sincronizarMetaAds({
+      clientId,
+      fuente: fuenteFalsa([fila("2026-11-25")]).fuente,
+      baseDeDatos,
+      ahora: AHORA,
+    });
+    await baseDeDatos.insert(schema.metaAdsAnunciosDiario).values({
+      clientId,
+      date: "2026-01-01",
+      adId: "9001",
+      adName: "Huérfana",
+      adsetName: "C",
+      campaignId: "111",
+      spend: 1,
+      impressions: 1,
+      reach: 1,
+      linkClicks: 0,
+      clicks: 0,
+      purchases: 0,
+      purchaseValue: 0,
+      results: 0,
+      resultIndicator: "",
+      syncedAt: AHORA,
+    });
+    const s = (await leerSnapshotMetaAds({ clientId, baseDeDatos }))!.snapshot;
+    expect(s.anunciosDiario).toEqual([]);
   });
 });

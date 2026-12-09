@@ -7,7 +7,11 @@ import { z } from "zod";
  *
  * - admin: equipo de la agencia que además gestiona usuarios.
  * - equipo: equipo de la agencia; ve y opera todos los clientes (conexiones, sincronizar).
- * - cliente: persona de UN cliente; solo ve el Resumen de su workspace (SECCIONES_CLIENTE).
+ * - cliente: persona de uno o VARIOS clientes (DECISIONES 2026-12-04 c): workspace principal
+ *   (usuarios.client_id) más los adicionales (tabla usuarios_clientes). En cada uno solo ve
+ *   SECCIONES_CLIENTE: el Resumen y,
+ *   si su fuente está conectada, Tráfico web (GA4) y Anuncios (Meta Ads), en versión
+ *   simplificada (DECISIONES 2026-12-02).
  *   Ya no hay permisos por sección (DECISIONES 2026-11-30): la columna usuarios.secciones se
  *   conserva pero se ignora. Nunca ve Conexiones ni la administración.
  */
@@ -29,8 +33,12 @@ export type SeccionTablero = z.infer<typeof SeccionTablero>;
 /** Todas las secciones, en el orden de la navegación. */
 export const SECCIONES_TABLERO: readonly SeccionTablero[] = SeccionTablero.options;
 
-/** Lo que ve SIEMPRE un usuario cliente, sea cual sea lo guardado en usuarios.secciones. */
-export const SECCIONES_CLIENTE: readonly SeccionTablero[] = ["resumen"];
+/**
+ * Lo que puede ver un usuario cliente, sea cual sea lo guardado en usuarios.secciones.
+ * Las que no son el Resumen se le muestran SOLO si su fuente está conectada (si no, ni la
+ * pestaña ni la ruta: 404). Lo decide el servidor (layout de /clientes/[slug] y cargarSeccion).
+ */
+export const SECCIONES_CLIENTE: readonly SeccionTablero[] = ["resumen", "trafico", "anuncios"];
 
 /** Secciones permitidas a un cliente: al menos una y sin repetir. */
 export const SeccionesPermitidas = z
@@ -56,11 +64,21 @@ export const UsuarioAcceso = z.discriminatedUnion("rol", [
     id: z.uuid(),
     email: z.email(),
     rol: z.literal("cliente"),
+    /** Workspace principal (usuarios.client_id): al que entra por defecto. */
     clienteId: z.uuid(),
+    /**
+     * TODOS los workspaces que puede ver: el principal más los adicionales, sin repetir.
+     * puedeVerCliente decide con esta lista. Opcional para productores previos (ausente =
+     * solo el principal).
+     */
+    clienteIds: z.array(z.uuid()).min(1).optional(),
     secciones: SeccionesPermitidas,
   }),
 ]);
 export type UsuarioAcceso = z.infer<typeof UsuarioAcceso>;
+
+/** Máximo de workspaces adicionales por usuario cliente. */
+export const MAX_CLIENTES_ADICIONALES = 20;
 
 /** Email recortado y en minúsculas ANTES de validarlo ("  Ana@X.com " es válido). */
 const emailNormalizado = z.string().trim().toLowerCase().pipe(z.email("Email inválido"));
@@ -71,10 +89,25 @@ export const DatosUsuario = z.discriminatedUnion("rol", [
     email: emailNormalizado,
     rol: z.enum(["admin", "equipo"]),
   }),
-  z.object({
-    email: emailNormalizado,
-    rol: z.literal("cliente"),
-    clienteId: z.uuid("Elige un cliente"),
-  }),
+  z
+    .object({
+      email: emailNormalizado,
+      rol: z.literal("cliente"),
+      /** Workspace principal. */
+      clienteId: z.uuid("Elige un cliente"),
+      /** Workspaces adicionales (sin repetir y sin el principal). Ausente = ninguno. */
+      clientesAdicionales: z
+        .array(z.uuid("Cliente inválido"))
+        .max(MAX_CLIENTES_ADICIONALES, "Demasiados clientes adicionales")
+        .default([]),
+    })
+    .refine((d) => new Set(d.clientesAdicionales).size === d.clientesAdicionales.length, {
+      path: ["clientesAdicionales"],
+      message: "Hay clientes repetidos",
+    })
+    .refine((d) => !d.clientesAdicionales.includes(d.clienteId), {
+      path: ["clientesAdicionales"],
+      message: "El cliente principal no puede estar también entre los adicionales",
+    }),
 ]);
 export type DatosUsuario = z.infer<typeof DatosUsuario>;

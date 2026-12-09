@@ -1,17 +1,23 @@
 import "server-only";
 
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { clientLogos, clients, dataSources, ga4Totales, metaAdsAlcance } from "@/db/schema";
 import {
-  type KpiResumen,
+  type ClaveGrupoResumen,
+  type FilaAnuncioCliente,
+  type VariacionAnuncio,
+  type VariacionAnuncioCliente,
+  type Kpi,
   PRESET_POR_DEFECTO,
   type PresetPeriodo,
+  type SeccionAnuncios,
   type SeccionResumen,
+  type SeccionTrafico,
   type SeleccionPeriodo,
   type TableroCliente,
 } from "@/lib/contracts";
-import { esAgencia, puedeVerCliente } from "@/lib/auth/autorizacion";
+import { clientesDeUsuario, esAgencia, puedeVerCliente } from "@/lib/auth/autorizacion";
 import { requireUser, type Usuario } from "@/lib/dal";
 import { periodosDeTodosLosPresets, sumarDias, ultimosMeses } from "@/lib/rules/periodos";
 import { construirTablero } from "@/lib/rules/tablero";
@@ -97,10 +103,13 @@ export async function obtenerTableroCliente(
 
 /**
  * Lo que puede ver este usuario del tablero. Para el equipo de la agencia, todo. Para un
- * cliente, SOLO el Resumen (SECCIONES_CLIENTE; ya no hay permisos por sección) y, dentro de
- * él, solo lo que tiene valor: fuera los KPIs sin dato o con valor 0, los grupos sin conectar
- * o vacíos y la evolución mensual. El resto de secciones sale null, así que esos datos NUNCA
- * llegan a la UI ni al navegador. Pura: se prueba sin BD.
+ * cliente, SOLO SECCIONES_CLIENTE (ya no hay permisos por sección):
+ * - Resumen: solo lo que tiene valor: fuera los KPIs sin dato o con valor 0, los grupos sin
+ *   conectar o vacíos y la evolución mensual.
+ * - Tráfico web: versión simplificada (`traficoParaCliente`).
+ * - Anuncios: solo alcance, impresiones y clics en enlaces (`anunciosParaCliente`).
+ * El resto de secciones sale null, así que esos datos NUNCA llegan a la UI ni al navegador.
+ * Pura: se prueba sin BD.
  */
 export function recortarTablero(tablero: TableroCliente, usuario: Usuario): TableroCliente {
   if (esAgencia(usuario)) return tablero;
@@ -109,8 +118,8 @@ export function recortarTablero(tablero: TableroCliente, usuario: Usuario): Tabl
     ...tablero,
     resumen: tablero.resumen ? resumenParaCliente(tablero.resumen) : null,
     seo: null,
-    trafico: null,
-    anuncios: null,
+    trafico: tablero.trafico ? traficoParaCliente(tablero.trafico) : null,
+    anuncios: tablero.anuncios ? anunciosParaCliente(tablero.anuncios) : null,
     tendencias: null,
     geo: null,
     actualizacion: {
@@ -125,19 +134,151 @@ export function recortarTablero(tablero: TableroCliente, usuario: Usuario): Tabl
 }
 
 /** Un KPI se le muestra al cliente solo si tiene dato y no vale 0 (DECISIONES 2026-11-30). */
-export function kpiVisibleParaCliente(kpi: KpiResumen): boolean {
+export function kpiVisibleParaCliente(kpi: Pick<Kpi, "sinDato" | "valor">): boolean {
   return kpi.sinDato !== true && kpi.valor !== 0;
 }
+
+/**
+ * KPIs del Resumen que el cliente no ve, por grupo. Tráfico: sin "Usuarios orgánicos", para
+ * que queden 4 tarjetas en una fila (DECISIONES 2026-12-02).
+ */
+const KPIS_RESUMEN_OCULTOS_CLIENTE: Partial<Record<ClaveGrupoResumen, ReadonlySet<string>>> = {
+  trafico: new Set(["usuariosOrganicos"]),
+};
 
 function resumenParaCliente(resumen: SeccionResumen): SeccionResumen {
   return {
     grupos: resumen.grupos
       .filter((g) => g.conectado)
-      .map((g) => ({ ...g, kpis: g.kpis.filter(kpiVisibleParaCliente) }))
+      .map((g) => ({
+        ...g,
+        kpis: g.kpis.filter(
+          (k) => kpiVisibleParaCliente(k) && !KPIS_RESUMEN_OCULTOS_CLIENTE[g.clave]?.has(k.clave),
+        ),
+      }))
       .filter((g) => g.kpis.length > 0),
     evolucion: [],
   };
 }
+
+/** Series del Tráfico web que el cliente no ve. */
+const SERIES_TRAFICO_INTERNAS: ReadonlySet<string> = new Set(["ingresos"]);
+
+/**
+ * Tráfico web para el rol cliente (DECISIONES 2026-12-02): una vista limpia sin métricas
+ * internas que confunden o alarman. Fuera: tiempo de interacción, ingresos (KPI y serie),
+ * favoritos, tasa de conversión, vistas de producto y el tiempo medio por página. Los pasos
+ * del embudo (carrito, checkout, compras) solo se conservan si tienen dato y no valen 0 (un 0
+ * es una señal interna: falta configurar el evento en GA4).
+ */
+export function traficoParaCliente(trafico: SeccionTrafico): SeccionTrafico {
+  const k = trafico.kpis;
+  const kpis: SeccionTrafico["kpis"] = {
+    usuarios: k.usuarios,
+    sesiones: k.sesiones,
+    usuariosNuevos: k.usuariosNuevos,
+    sesionesOrganicas: k.sesionesOrganicas,
+    conversiones: k.conversiones,
+  };
+  // Pasos del embudo: solo con dato y distintos de 0.
+  for (const clave of ["agregadosCarrito", "iniciosCheckout", "compras"] as const) {
+    const kpi = k[clave];
+    if (kpi && kpiVisibleParaCliente(kpi)) kpis[clave] = kpi;
+  }
+  return {
+    ...trafico,
+    kpis,
+    evolucion: trafico.evolucion.filter((s) => !SERIES_TRAFICO_INTERNAS.has(s.clave)),
+    paginas: trafico.paginas.map((p) => ({
+      ruta: p.ruta,
+      titulo: p.titulo,
+      vistas: p.vistas,
+      usuarios: p.usuarios,
+    })),
+  };
+}
+
+/**
+ * Anuncios para el rol cliente (DECISIONES 2026-12-02): SOLO alcance, impresiones y clics en
+ * enlaces, con lista blanca explícita. Fuera gasto, CTR, CPC, CPM, compras, valor, ROAS y
+ * coste por compra, la evolución (gasto/compras/ROAS) y la tabla de campañas (presupuestos,
+ * gasto por campaña). La tabla de anuncios va con FilaAnuncioCliente: solo anuncios ACTIVOS,
+ * sin inversión, presupuesto ni estado, sin resultados de mensajes ni de visitas a la página,
+ * y REORDENADA por impresiones (el orden por gasto con que llega delataría la inversión).
+ */
+export function anunciosParaCliente(anuncios: SeccionAnuncios): SeccionAnuncios {
+  const k = anuncios.kpis;
+  return {
+    moneda: anuncios.moneda,
+    kpis: { alcance: k.alcance, impresiones: k.impresiones, clicsEnlace: k.clicsEnlace },
+    presupuestoVisible: false,
+    tablaAnuncios: anuncios.tablaAnuncios
+      // Solo anuncios activos y con impresiones (uno con gasto y 0 impresiones delataría la
+      // inversión). El estado se usa para filtrar y no se envía.
+      .filter((f) => f.estado === "activa" && f.impresiones > 0)
+      .sort(
+        (a, b) =>
+          b.impresiones - a.impresiones ||
+          (a.anuncio < b.anuncio ? -1 : a.anuncio > b.anuncio ? 1 : 0),
+      )
+      .map((f): FilaAnuncioCliente => {
+        const oculto = f.resultado ? RESULTADOS_OCULTOS_CLIENTE.has(f.resultado.tipo) : false;
+        return {
+          anuncioId: f.anuncioId,
+          anuncio: f.anuncio,
+          conjunto: f.conjunto ?? "",
+          campana: f.campana,
+          miniatura: f.miniatura,
+          miniaturaGrande: f.miniaturaGrande,
+          enlaces: f.enlaces,
+          resultado: oculto ? null : (f.resultado ?? null),
+          ...(oculto || f.resultados === undefined ? {} : { resultados: f.resultados }),
+          impresiones: f.impresiones,
+          alcance: f.alcance,
+          clicsEnlace: f.clicsEnlace,
+          ctr: f.ctr ?? null,
+          compras: f.compras ?? 0,
+          variacion: variacionParaCliente(f.variacion, oculto),
+        };
+      }),
+    tablaAnunciosDisponible: anuncios.tablaAnunciosDisponible,
+    ...(anuncios.motivoSinTablaAnuncios === undefined
+      ? {}
+      : { motivoSinTablaAnuncios: anuncios.motivoSinTablaAnuncios }),
+    ...(anuncios.coberturaAnunciosDiario === undefined
+      ? {}
+      : { coberturaAnunciosDiario: anuncios.coberturaAnunciosDiario }),
+  };
+}
+
+/**
+ * Variación de una fila de anuncio para el cliente, con lista blanca explícita (sin gasto,
+ * coste por resultado, valor de compras ni ROAS). Si el resultado está oculto, su variación
+ * también (delataría que existe).
+ */
+function variacionParaCliente(
+  v: VariacionAnuncio | VariacionAnuncioCliente | null | undefined,
+  resultadoOculto: boolean,
+): VariacionAnuncioCliente | null {
+  if (!v) return null;
+  return {
+    resultados: resultadoOculto ? null : v.resultados,
+    impresiones: v.impresiones,
+    clicsEnlace: v.clicsEnlace,
+    ctr: v.ctr,
+    compras: v.compras,
+  };
+}
+
+/**
+ * Tipos de resultado de Meta que el cliente no ve en la tabla de anuncios (DECISIONES
+ * 2026-12-02): conversaciones con mensajes y visitas a la página de destino.
+ */
+const RESULTADOS_OCULTOS_CLIENTE: ReadonlySet<string> = new Set([
+  "actions:onsite_conversion.messaging_conversation_started_7d",
+  "actions:omni_landing_page_view",
+  "actions:landing_page_view",
+]);
 
 /** Tablero completo del cliente por slug, si el usuario puede ver ese workspace. */
 async function construirTableroCliente(
@@ -258,6 +399,9 @@ export function momentoDelTablero(sincronizaciones: (string | undefined)[], ahor
  * la demo): la UI lo pasa a resolverPeriodo/limitesDelPeriodo (lib/rules/periodos, puras) y
  * obtiene exactamente el mismo periodo y límites que el servidor.
  * requireUser + puedeVerCliente: otro workspace o archivado → null (la página responde 404).
+ * `conectadas`: secciones con su fuente activa y sincronizada (la demo las tiene todas); el
+ * layout las usa para mostrarle a un cliente solo las pestañas con datos. Es una aproximación
+ * ligera: la página de cada sección vuelve a comprobarlo con el tablero (cargarSeccion).
  *
  * Limitación conocida (rara): lee syncedAt directo, sin la validación Zod de las lecturas ni su
  * transacción. Si un snapshot guardado no cumple el contrato (la lectura lo descarta) o una sync
@@ -267,6 +411,7 @@ export async function obtenerCabeceraCliente(slug: string): Promise<{
   cliente: { nombre: string; slug: string; logoVersion: string | null };
   esDemo: boolean;
   momento: string;
+  conectadas: { trafico: boolean; anuncios: boolean };
 } | null> {
   const usuario = await requireUser();
   const [cliente] = await db()
@@ -317,7 +462,17 @@ export async function obtenerCabeceraCliente(slug: string): Promise<{
     },
     esDemo,
     momento: momento.toISOString(),
+    conectadas: {
+      trafico: esDemo || (activa("ga4") && ga4 !== undefined),
+      // La demo no trae Meta Ads.
+      anuncios: !esDemo && activa("meta_ads") && meta !== undefined,
+    },
   };
+}
+
+/** inArray con una lista vacía no filtra nada en algunos drivers: un uuid imposible lo evita. */
+function sinVacio(ids: string[]): string[] {
+  return ids.length > 0 ? ids : ["00000000-0000-0000-0000-000000000000"];
 }
 
 /** Clientes activos, por nombre (para /clientes y el selector). */
@@ -327,9 +482,13 @@ export async function listarClientes(): Promise<{ nombre: string; slug: string }
     .select({ nombre: clients.name, slug: clients.slug })
     .from(clients)
     .where(
-      esAgencia(usuario) || usuario.clienteId === null
+      esAgencia(usuario)
         ? isNull(clients.archivedAt)
-        : and(isNull(clients.archivedAt), eq(clients.id, usuario.clienteId)),
+        : // Un cliente: solo sus workspaces (principal y adicionales). Sin ninguno, nada.
+          and(
+            isNull(clients.archivedAt),
+            inArray(clients.id, sinVacio(clientesDeUsuario(usuario))),
+          ),
     )
     .orderBy(asc(clients.name));
 }

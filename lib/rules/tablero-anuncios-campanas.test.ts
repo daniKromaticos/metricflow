@@ -41,6 +41,10 @@ function snap(filas: MetaAdsFilaDiaria[], extra: Partial<MetaAdsSnapshot> = {}):
     alcancePorRango: [],
     campanas: [],
     alcancePorCampana: [],
+    anunciosPorRango: [],
+    anuncios: [],
+    anunciosDiario: [],
+    coberturaAnunciosDiario: null,
     obtenidoEn: "2026-05-15T11:00:00.000Z",
     ...extra,
   };
@@ -97,11 +101,35 @@ describe("construirAnuncios: tabla de campañas ampliada", () => {
       [
         fila({ campanaId: "1", campana: "Vieja", gasto: 50 }),
         fila({ campanaId: "2", campana: "B", gasto: 50 }),
+        fila({ campanaId: "3", campana: "A", gasto: 50 }),
       ],
-      { campanas: [info("1", "activa", "Zeta")] },
+      { campanas: [info("1", "archivada", "Zeta")] },
     );
     const { campanas } = construirAnuncios(s, PERIODO, MESES);
-    expect(campanas.map((c) => c.campana)).toEqual(["B", "Zeta"]);
+    expect(campanas.map((c) => c.campana)).toEqual(["A", "B", "Zeta"]);
+  });
+
+  it("las campañas activas van primero, aunque gasten menos", () => {
+    const s = snap(
+      [
+        fila({ campanaId: "1", gasto: 500 }),
+        fila({ campanaId: "2", gasto: 10 }),
+        fila({ campanaId: "3", gasto: 90 }),
+      ],
+      {
+        campanas: [
+          info("1", "archivada", "Grande pausada"),
+          info("2", "activa", "Pequeña activa"),
+          info("3", "activa", "Mediana activa"),
+        ],
+      },
+    );
+    const { campanas } = construirAnuncios(s, PERIODO, MESES);
+    expect(campanas.map((c) => c.campana)).toEqual([
+      "Mediana activa",
+      "Pequeña activa",
+      "Grande pausada",
+    ]);
   });
 
   it("resultado dominante: tipo más frecuente, desempate por más resultados; vacío no cuenta", () => {

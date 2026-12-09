@@ -8,7 +8,7 @@ import { formatearEntero, formatearMoneda, formatearPorcentaje } from "./formato
 
 const SIN_VALOR = "—";
 
-const ESTADOS: Record<MetaEstadoCampana, { texto: string; punto: string }> = {
+export const ESTADOS: Record<MetaEstadoCampana, { texto: string; punto: string }> = {
   activa: { texto: "Activa", punto: "bg-emerald-500" },
   en_pausa: { texto: "En pausa", punto: "bg-muted-foreground/60" },
   archivada: { texto: "Archivada", punto: "border border-muted-foreground/60 bg-transparent" },
@@ -103,7 +103,7 @@ function Cifra({ principal, debajo }: { principal: ReactNode; debajo?: ReactNode
   );
 }
 
-function Estado({ estado }: { estado: MetaEstadoCampana | null }) {
+export function Estado({ estado }: { estado: MetaEstadoCampana | null }) {
   if (!estado) return <span aria-label="Estado desconocido">{SIN_VALOR}</span>;
   const { texto, punto } = ESTADOS[estado];
   return (
@@ -119,11 +119,14 @@ export function TablaCampanas({
   totales,
   moneda,
   presupuestoVisible,
+  onVerAnuncios,
 }: {
   campanas: CampanaAnuncios[];
   totales?: TotalesCampanas;
   moneda: string;
   presupuestoVisible?: boolean;
+  /** Si llega, el nombre de la campaña es un botón que lleva a sus anuncios. */
+  onVerAnuncios?: (campanaId: string) => void;
 }) {
   // Orden inicial: el que llega (gasto desc), sin clave activa.
   const [orden, setOrden] = useState<{ clave: ClaveOrden; dir: Direccion } | null>(null);
@@ -304,9 +307,21 @@ export function TablaCampanas({
                   "z-10 border-b bg-card px-3 py-2.5 text-left font-medium group-hover:bg-muted",
                 )}
               >
-                <span className="block truncate" title={c.campana}>
-                  {c.campana}
-                </span>
+                {onVerAnuncios ? (
+                  <button
+                    type="button"
+                    onClick={() => onVerAnuncios(c.campanaId)}
+                    aria-label={`Ver anuncios de la campaña ${c.campana}`}
+                    title={c.campana}
+                    className="block max-w-full truncate rounded-sm text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  >
+                    {c.campana}
+                  </button>
+                ) : (
+                  <span className="block truncate" title={c.campana}>
+                    {c.campana}
+                  </span>
+                )}
               </th>
               {columnas.map((col) => (
                 <td

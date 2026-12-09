@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { GscDispositivo } from "./search-console";
 import { GeoMotor } from "./geo";
-import { MetaEstadoCampana, MetaPresupuesto } from "./meta-ads";
+import { MetaEstadoCampana, MetaPresupuesto, EnlacesAnuncio, UrlMiniaturaMeta } from "./meta-ads";
 
 /**
  * Vista del tablero de un cliente: lo que lib/rules (construirTablero) CALCULA a partir de
@@ -225,43 +225,100 @@ export const SeccionSeo = z.object({
 
 // ---------- 3. Tráfico web (GA4) ----------
 
-export const SeccionTrafico = z.object({
+/** Granularidad de una serie del periodo: por día (periodos ≤ 92 días) o por mes. */
+export const GranularidadSerie = z.enum(["dia", "mes"]);
+export type GranularidadSerie = z.infer<typeof GranularidadSerie>;
+
+/** Días máximos de un periodo que se pinta por día; más largo se agrupa por mes. */
+export const MAX_DIAS_SERIE_DIARIA = 92;
+
+/** Punto de una serie del periodo: `x` es "YYYY-MM-DD" (día) o "YYYY-MM" (mes). */
+export const PuntoSerie = z.object({ x: z.string().min(7), valor: z.number().finite() });
+export type PuntoSerie = z.infer<typeof PuntoSerie>;
+
+/**
+ * Serie de evolución DENTRO del periodo elegido en el filtro global (no los 12 meses fijos).
+ * Por día si el periodo dura ≤ MAX_DIAS_SERIE_DIARIA días; si no, por mes (meses del periodo).
+ * `parcial`: `x` del punto incompleto (mes cortado por el final del periodo), si lo hay.
+ * Los días o meses sin cobertura del histórico se omiten (no se pinta 0).
+ */
+export const SeriePeriodo = z.object({
+  clave: z.string().min(1),
+  etiqueta: z.string().min(1),
+  formato: FormatoValor,
+  granularidad: GranularidadSerie,
+  puntos: z.array(PuntoSerie).max(MAX_DIAS_SERIE_DIARIA),
+  parcial: z.string().optional(),
+});
+export type SeriePeriodo = z.infer<typeof SeriePeriodo>;
+
+const KpisTraficoCompletos = z.object({
+  usuarios: Kpi,
+  sesiones: Kpi,
+  usuariosNuevos: Kpi,
+  sesionesOrganicas: Kpi,
+  /** Tiempo medio de interacción por sesión, en segundos. */
+  tiempoInteraccionMedio: Kpi,
+  conversiones: Kpi,
+  ingresos: Kpi,
+  /** Embudo de ecommerce (eventos de GA4). tasaConversion = compras / sesiones (0..1). */
+  vistasProducto: Kpi,
+  agregadosCarrito: Kpi,
+  agregadosFavoritos: Kpi,
+  iniciosCheckout: Kpi,
+  compras: Kpi,
+  tasaConversion: Kpi,
+});
+
+const canalesTrafico = z.array(
+  z.object({ canal: z.string(), sesiones: noNegativo, proporcion: z.number().min(0).max(1) }),
+);
+
+const paginaTrafico = z.object({
+  ruta: z.string(),
+  titulo: z.string(),
+  vistas: noNegativo,
+  usuarios: noNegativo,
+  tiempoMedioSeg: noNegativo,
+});
+
+/**
+ * Tráfico web COMPLETO, tal como lo calcula lib/rules (construirTrafico). Es lo que ve la
+ * agencia y lo que consumen el Resumen y las métricas.
+ */
+export const SeccionTraficoCompleta = z.object({
   /** Moneda de la propiedad (ISO 4217) para los Kpi con formato "moneda". */
   moneda: z.string().regex(/^[A-Z]{3}$/),
-  kpis: z.object({
-    usuarios: Kpi,
-    sesiones: Kpi,
-    usuariosNuevos: Kpi,
-    sesionesOrganicas: Kpi,
-    /** Tiempo medio de interacción por sesión, en segundos. */
-    tiempoInteraccionMedio: Kpi,
-    conversiones: Kpi,
-    ingresos: Kpi,
-    /** Embudo de ecommerce (eventos de GA4). tasaConversion = compras / sesiones (0..1). */
-    vistasProducto: Kpi,
-    agregadosCarrito: Kpi,
-    agregadosFavoritos: Kpi,
-    iniciosCheckout: Kpi,
-    compras: Kpi,
-    tasaConversion: Kpi,
-  }),
-  evolucion: z.array(SerieMensual),
-  canales: z.array(
-    z.object({ canal: z.string(), sesiones: noNegativo, proporcion: z.number().min(0).max(1) }),
-  ),
+  kpis: KpisTraficoCompletos,
+  /** Series del periodo elegido: sesiones, sesiones orgánicas, conversiones e ingresos. */
+  evolucion: z.array(SeriePeriodo),
+  canales: canalesTrafico,
   /** Top 20 por vistas. */
-  paginas: z
-    .array(
-      z.object({
-        ruta: z.string(),
-        titulo: z.string(),
-        vistas: noNegativo,
-        usuarios: noNegativo,
-        tiempoMedioSeg: noNegativo,
-      }),
-    )
-    .max(20),
+  paginas: z.array(paginaTrafico).max(20),
 });
+export type SeccionTraficoCompleta = z.infer<typeof SeccionTraficoCompleta>;
+
+/**
+ * Tráfico web tal como llega a la UI. Para el rol cliente, lib/tablero.ts (recortarTablero)
+ * QUITA las métricas internas (DECISIONES 2026-12-02): tiempo de interacción, ingresos
+ * (KPI y serie), favoritos, tasa de conversión, vistas de producto y el tiempo medio por
+ * página; y los pasos del embudo (carrito, checkout, compras) sin dato o en 0. Por eso esos
+ * campos son opcionales aquí: ausente = no se pinta.
+ */
+export const SeccionTrafico = SeccionTraficoCompleta.extend({
+  kpis: KpisTraficoCompletos.partial({
+    tiempoInteraccionMedio: true,
+    ingresos: true,
+    vistasProducto: true,
+    agregadosCarrito: true,
+    agregadosFavoritos: true,
+    iniciosCheckout: true,
+    compras: true,
+    tasaConversion: true,
+  }),
+  paginas: z.array(paginaTrafico.partial({ tiempoMedioSeg: true })).max(20),
+});
+export type SeccionTrafico = z.infer<typeof SeccionTrafico>;
 
 // ---------- 4. Tendencias (Google Trends) ----------
 
@@ -353,23 +410,29 @@ export const SeccionGeo = z.object({
  * roas = valorCompras / gasto · costePorCompra = gasto / compras.
  * Con divisor 0 el ratio vale 0 y su variación es null.
  */
-export const SeccionAnuncios = z.object({
+const KpisAnunciosCompletos = z.object({
+  gasto: Kpi,
+  impresiones: Kpi,
+  /** Alcance exacto del periodo si Meta lo dio; si no, estimado (ver lib/rules). */
+  alcance: Kpi,
+  clicsEnlace: Kpi,
+  ctr: Kpi,
+  cpc: Kpi,
+  cpm: Kpi,
+  compras: Kpi,
+  valorCompras: Kpi,
+  roas: Kpi,
+  costePorCompra: Kpi,
+});
+
+/**
+ * Anuncios COMPLETO, tal como lo calcula lib/rules (construirAnuncios). Es lo que ve la
+ * agencia y lo que consumen el Resumen y las métricas.
+ */
+export const SeccionAnunciosCompleta = z.object({
   /** Moneda de la cuenta publicitaria (ISO 4217) para los Kpi con formato "moneda". */
   moneda: z.string().regex(/^[A-Z]{3}$/),
-  kpis: z.object({
-    gasto: Kpi,
-    impresiones: Kpi,
-    /** Alcance exacto del periodo si Meta lo dio; si no, estimado (ver lib/rules). */
-    alcance: Kpi,
-    clicsEnlace: Kpi,
-    ctr: Kpi,
-    cpc: Kpi,
-    cpm: Kpi,
-    compras: Kpi,
-    valorCompras: Kpi,
-    roas: Kpi,
-    costePorCompra: Kpi,
-  }),
+  kpis: KpisAnunciosCompletos,
   /** Gasto, compras, valor de compras y ROAS por mes. */
   evolucion: z.array(SerieMensual),
   /**
@@ -385,6 +448,74 @@ export const SeccionAnuncios = z.object({
    * presupuesto = null en todas las campañas y la UI oculta la columna. Ausente = true.
    */
   presupuestoVisible: z.boolean().optional(),
+  /**
+   * Tabla de anuncios del periodo (máx. 100, activas primero y luego gasto desc). Presets:
+   * totales por rango de Meta (alcance exacto). Rango personalizado de hasta
+   * MAX_DIAS_RANGO_ANUNCIOS días dentro de la cobertura del diario por anuncio: suma del
+   * diario (alcance null). Si no se puede: vacía, tablaAnunciosDisponible = false y
+   * motivoSinTablaAnuncios dice por qué.
+   */
+  tablaAnuncios: z.array(z.lazy(() => FilaAnuncio)).max(100),
+  tablaAnunciosDisponible: z.boolean(),
+  /** Solo si tablaAnunciosDisponible = false (DECISIONES 2026-12-04). Ausente = sin motivo. */
+  motivoSinTablaAnuncios: z.lazy(() => MotivoSinTablaAnuncios).optional(),
+  /**
+   * Días cubiertos por el histórico diario por anuncio (para que la UI explique hasta dónde
+   * se puede filtrar). Ausente o null = sin histórico diario.
+   */
+  coberturaAnunciosDiario: z
+    .object({ desde: fecha, hasta: fecha })
+    .nullable()
+    .optional(),
+});
+export type SeccionAnunciosCompleta = z.infer<typeof SeccionAnunciosCompleta>;
+
+/**
+ * Anuncios tal como llega a la UI. Para el rol cliente, lib/tablero.ts (recortarTablero) deja
+ * SOLO alcance, impresiones y clics en enlaces (DECISIONES 2026-12-02): sin gasto, ratios ni
+ * compras, sin evolución y sin tabla de campañas; la tabla de anuncios con FilaAnuncioCliente
+ * (solo anuncios activos, sin inversión; reordenada por impresiones). Por eso el resto es
+ * opcional aquí: ausente = no se pinta.
+ */
+export const SeccionAnuncios = SeccionAnunciosCompleta.extend({
+  kpis: KpisAnunciosCompletos.partial({
+    gasto: true,
+    ctr: true,
+    cpc: true,
+    cpm: true,
+    compras: true,
+    valorCompras: true,
+    roas: true,
+    costePorCompra: true,
+  }),
+  evolucion: SeccionAnunciosCompleta.shape.evolucion.optional(),
+  campanas: SeccionAnunciosCompleta.shape.campanas.optional(),
+  /** Agencia: FilaAnuncio completa. Cliente: solo los campos de FilaAnuncioCliente. */
+  tablaAnuncios: z
+    .array(
+      z.lazy(() =>
+        FilaAnuncio.partial({
+          conjunto: true,
+          campanaId: true,
+          estado: true,
+          resultado: true,
+          resultados: true,
+          costePorResultado: true,
+          gasto: true,
+          ctr: true,
+          compras: true,
+          valorCompras: true,
+          roas: true,
+        }).extend({
+          /** Agencia: VariacionAnuncio. Cliente: VariacionAnuncioCliente (sin inversión). */
+          variacion: z
+            .union([VariacionAnuncio, VariacionAnuncioCliente])
+            .nullable()
+            .optional(),
+        }),
+      ),
+    )
+    .max(100),
 });
 export type SeccionAnuncios = z.infer<typeof SeccionAnuncios>;
 
@@ -462,6 +593,122 @@ export const TotalesCampanas = z.object({
   visitasPaginaDestino: noNegativo,
 });
 export type TotalesCampanas = z.infer<typeof TotalesCampanas>;
+
+/**
+ * Fila de la tabla de ANUNCIOS del periodo (totales de MetaAnuncioPeriodo). Solo anuncios con
+ * actividad (impresiones o gasto > 0). Fórmulas (lib/rules): ctr = clicsEnlace / impresiones ·
+ * costePorResultado = gasto / resultados · roas = valorCompras / gasto (null si divisor 0).
+ * `estado` y `miniatura` son null si el anuncio no vino en /ads (archivado o eliminado).
+ */
+export const FilaAnuncio = z.object({
+  anuncioId: z.string(),
+  anuncio: z.string(),
+  conjunto: z.string(),
+  /** ID de la campaña: la UI filtra los anuncios de una campaña (vínculo desde Campañas). */
+  campanaId: z.string(),
+  /** Nombre de la campaña ("" si no se conoce). */
+  campana: z.string(),
+  estado: MetaEstadoCampana.nullable(),
+  /** URL https de la miniatura (fbcdn.net, firmada y con caducidad) o null. */
+  miniatura: UrlMiniaturaMeta.nullable(),
+  /** Miniatura a 600×600 para la vista ampliada (solo se carga al abrirla) o null. */
+  miniaturaGrande: UrlMiniaturaMeta.nullable(),
+  /** Enlaces a la publicación (Instagram, Facebook, vista previa), para abrirla en otra pestaña. */
+  enlaces: EnlacesAnuncio,
+  resultado: ResultadoCampana.nullable(),
+  resultados: noNegativo,
+  costePorResultado: noNegativo.nullable(),
+  gasto: noNegativo,
+  impresiones: noNegativo,
+  /**
+   * Alcance exacto del anuncio en el rango (presets). null en un rango personalizado: el
+   * alcance diario NO es sumable y no hay total por rango (la UI muestra "—").
+   */
+  alcance: noNegativo.nullable(),
+  clicsEnlace: noNegativo,
+  ctr: noNegativo.nullable(),
+  compras: noNegativo,
+  valorCompras: noNegativo,
+  roas: noNegativo.nullable(),
+  /**
+   * Variación frente al periodo anterior, calculada con el diario por anuncio. null si el
+   * periodo anterior no está entero dentro de la cobertura del diario (p. ej. preset 90d).
+   * Opcional para productores previos (ausente = null).
+   */
+  variacion: z.lazy(() => VariacionAnuncio).nullable().optional(),
+});
+export type FilaAnuncio = z.infer<typeof FilaAnuncio>;
+
+/**
+ * Variación relativa de un anuncio frente al periodo anterior, misma fórmula que Kpi:
+ * (actual − anterior) / anterior; null si el anterior es 0 o el ratio no existe en algún lado
+ * (p. ej. un anuncio que no tuvo actividad en el anterior: todo null). Para los ratios (ctr,
+ * costePorResultado, roas) se compara el ratio de cada periodo.
+ */
+export const VariacionAnuncio = z.object({
+  resultados: z.number().finite().nullable(),
+  costePorResultado: z.number().finite().nullable(),
+  gasto: z.number().finite().nullable(),
+  impresiones: z.number().finite().nullable(),
+  clicsEnlace: z.number().finite().nullable(),
+  ctr: z.number().finite().nullable(),
+  compras: z.number().finite().nullable(),
+  valorCompras: z.number().finite().nullable(),
+  roas: z.number().finite().nullable(),
+});
+export type VariacionAnuncio = z.infer<typeof VariacionAnuncio>;
+
+/** Variación visible para el rol cliente: sin inversión (gasto, coste, valor, ROAS). */
+export const VariacionAnuncioCliente = VariacionAnuncio.pick({
+  resultados: true,
+  impresiones: true,
+  clicsEnlace: true,
+  ctr: true,
+  compras: true,
+});
+export type VariacionAnuncioCliente = z.infer<typeof VariacionAnuncioCliente>;
+
+/**
+ * Por qué no hay tabla de anuncios en el periodo elegido:
+ * - `rango_largo`: rango personalizado de más de MAX_DIAS_RANGO_ANUNCIOS días;
+ * - `fuera_de_cobertura`: el rango no cae entero dentro de coberturaAnunciosDiario;
+ * - `sin_historico_diario`: aún no hay diario por anuncio (falta re-sincronizar Meta);
+ * - `sin_sincronizar`: preset cuyo rango no se pidió a Meta en la última sync.
+ */
+export const MotivoSinTablaAnuncios = z.enum([
+  "rango_largo",
+  "fuera_de_cobertura",
+  "sin_historico_diario",
+  "sin_sincronizar",
+]);
+export type MotivoSinTablaAnuncios = z.infer<typeof MotivoSinTablaAnuncios>;
+
+/**
+ * Fila de anuncio para el rol cliente (DECISIONES 2026-12-02): solo anuncios ACTIVOS, sin datos
+ * de inversión (gasto, coste por resultado, valor de compras, ROAS), sin presupuesto ni estado.
+ * Resultados: `resultado` null y `resultados` ausente si el resultado es de mensajes o de
+ * visitas a la página de destino (el cliente no los ve).
+ */
+export const FilaAnuncioCliente = FilaAnuncio.pick({
+  anuncioId: true,
+  anuncio: true,
+  conjunto: true,
+  campana: true,
+  miniatura: true,
+  miniaturaGrande: true,
+  enlaces: true,
+  resultado: true,
+  impresiones: true,
+  alcance: true,
+  clicsEnlace: true,
+  ctr: true,
+  compras: true,
+}).extend({
+  resultados: noNegativo.optional(),
+  /** Variación sin inversión. Ausente o null = sin comparación. */
+  variacion: VariacionAnuncioCliente.nullable().optional(),
+});
+export type FilaAnuncioCliente = z.infer<typeof FilaAnuncioCliente>;
 
 // ---------- Tablero completo ----------
 

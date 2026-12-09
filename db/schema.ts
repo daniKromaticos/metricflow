@@ -131,6 +131,28 @@ export const usuarios = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * Workspaces ADICIONALES de un usuario cliente (DECISIONES 2026-12-04 c). El principal sigue
+ * en usuarios.client_id; aquí van los demás, nunca el principal (lo garantiza lib/admin). Solo
+ * para rol cliente: al cambiar de rol se vacían. Borrar el usuario o el cliente borra la fila.
+ */
+export const usuariosClientes = pgTable(
+  "usuarios_clientes",
+  {
+    usuarioId: uuid("usuario_id")
+      .notNull()
+      .references(() => usuarios.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    ...timestamps,
+  },
+  (t) => [
+    primaryKey({ columns: [t.usuarioId, t.clientId] }),
+    index("usuarios_clientes_cliente").on(t.clientId),
+  ],
+).enableRLS();
+
 // --- Fuentes de datos por cliente ---
 
 export const dataSourceKind = pgEnum("data_source_kind", ["ga4", "algolia", "demo", "meta_ads"]);
@@ -140,7 +162,8 @@ export type DataSourceConfig =
   | { kind: "ga4"; propertyId: string }
   | { kind: "algolia"; appId: string; indexName: string; region: "us" | "de" }
   | { kind: "demo"; escenario: string }
-  // ID numérico de la cuenta publicitaria, sin "act_". El token es de la agencia (env).
+  // ID numérico de la cuenta publicitaria, sin "act_". Token: el de la agencia (env) o, si la
+  // fuente tiene secretId, la credencial propia del cliente en Vault (CredencialMetaCliente).
   | { kind: "meta_ads"; adAccountId: string };
 
 export const dataSources = pgTable(
@@ -169,9 +192,11 @@ export const dataSources = pgTable(
       "data_sources_config_coincide",
       sql`coalesce(${t.config}->>'kind' = ${t.kind}::text, false)`,
     ),
+    // Algolia siempre lleva secreto; Meta Ads, opcional (credencial propia del cliente,
+    // DECISIONES 2026-12-04 b); el resto, nunca.
     check(
-      "data_sources_secreto_solo_algolia",
-      sql`(${t.kind} = 'algolia') = (${t.secretId} IS NOT NULL)`,
+      "data_sources_secreto_por_tipo",
+      sql`CASE ${t.kind} WHEN 'algolia' THEN ${t.secretId} IS NOT NULL WHEN 'meta_ads' THEN true ELSE ${t.secretId} IS NULL END`,
     ),
   ],
 ).enableRLS();
@@ -206,7 +231,10 @@ export const ga4Totales = pgTable(
   (t) => [
     primaryKey({ columns: [t.clientId, t.tipo] }),
     check("ga4_totales_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
-    check("ga4_totales_tipo", sql`${t.tipo} = 'historico' OR ${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`),
+    check(
+      "ga4_totales_tipo",
+      sql`${t.tipo} = 'historico' OR ${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`,
+    ),
     check("ga4_totales_rango", sql`${t.desde} <= ${t.hasta}`),
     check("ga4_totales_no_negativos", sql`${t.activeUsers} >= 0 AND ${t.organicActiveUsers} >= 0`),
   ],
@@ -308,7 +336,10 @@ export const metaAdsAlcance = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.clientId, t.tipo] }),
-    check("meta_ads_alcance_tipo", sql`${t.tipo} = 'historico' OR ${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`),
+    check(
+      "meta_ads_alcance_tipo",
+      sql`${t.tipo} = 'historico' OR ${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`,
+    ),
     check("meta_ads_alcance_rango", sql`${t.desde} <= ${t.hasta}`),
     check("meta_ads_alcance_no_negativo", sql`${t.reach} >= 0`),
     check("meta_ads_alcance_moneda", sql`${t.currency} ~ '^[A-Z]{3}$'`),
@@ -363,10 +394,140 @@ export const metaAdsAlcanceCampana = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.clientId, t.campaignId, t.tipo] }),
-    check("meta_ads_alcance_campana_tipo", sql`${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`),
+    check(
+      "meta_ads_alcance_campana_tipo",
+      sql`${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`,
+    ),
     check("meta_ads_alcance_campana_rango", sql`${t.desde} <= ${t.hasta}`),
     check("meta_ads_alcance_campana_no_negativo", sql`${t.reach} >= 0`),
   ],
+).enableRLS();
+
+/**
+ * Totales por anuncio y rango (tipo '<preset>:actual'; Insights level=ad sin time_increment).
+ * Se reemplaza entera en cada sync. gasto en unidades de la moneda de la cuenta.
+ */
+export const metaAdsAnunciosPeriodo = pgTable(
+  "meta_ads_anuncios_periodo",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    tipo: text("tipo").notNull(),
+    adId: text("ad_id").notNull(),
+    adName: text("ad_name").notNull(),
+    adsetName: text("adset_name").notNull(),
+    campaignId: text("campaign_id").notNull(),
+    desde: date("desde").notNull(),
+    hasta: date("hasta").notNull(),
+    spend: numeric("spend", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    impressions: integer("impressions").notNull(),
+    reach: integer("reach").notNull(),
+    linkClicks: integer("link_clicks").notNull(),
+    clicks: integer("clicks").notNull(),
+    purchases: numeric("purchases", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    purchaseValue: numeric("purchase_value", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    results: numeric("results", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    resultIndicator: text("result_indicator").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.tipo, t.adId] }),
+    check(
+      "meta_ads_anuncios_periodo_tipo",
+      sql`${t.tipo} ~ '^(7d|28d|90d|este_mes|mes_pasado):(actual|anterior)$'`,
+    ),
+    check("meta_ads_anuncios_periodo_rango", sql`${t.desde} <= ${t.hasta}`),
+    check(
+      "meta_ads_anuncios_periodo_no_negativo",
+      sql`${t.spend} >= 0 AND ${t.impressions} >= 0 AND ${t.reach} >= 0 AND ${t.linkClicks} >= 0 AND ${t.clicks} >= 0 AND ${t.purchases} >= 0 AND ${t.purchaseValue} >= 0 AND ${t.results} >= 0`,
+    ),
+  ],
+).enableRLS();
+
+/**
+ * Datos del anuncio al sincronizar (nombre, estado y miniatura firmada de Meta, que caduca).
+ * Se reemplaza entera en cada sync. Un anuncio sin fila aquí (archivado o eliminado) no tiene miniatura.
+ */
+export const metaAdsAnuncios = pgTable(
+  "meta_ads_anuncios",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    adId: text("ad_id").notNull(),
+    name: text("name").notNull(),
+    campaignId: text("campaign_id").notNull(),
+    status: text("status").notNull(),
+    thumbnailUrl: text("thumbnail_url"),
+    thumbnailUrlLarge: text("thumbnail_url_large"),
+    instagramUrl: text("instagram_url"),
+    facebookUrl: text("facebook_url"),
+    previewUrl: text("preview_url"),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.adId] }),
+    check(
+      "meta_ads_anuncios_estado",
+      sql`${t.status} IN ('activa', 'en_pausa', 'archivada', 'con_problemas', 'otro')`,
+    ),
+  ],
+).enableRLS();
+
+/**
+ * Histórico diario por anuncio (DECISIONES 2026-12-04): una fila por cliente × día × anuncio
+ * con actividad, en una ventana móvil de DIAS_HISTORICO_ANUNCIOS (120) días hasta ayer. La
+ * sync purga los días anteriores a la ventana. Los nombres van en la fila: los anuncios
+ * archivados no vuelven en /ads. Alcance del día: NO sumable.
+ */
+export const metaAdsAnunciosDiario = pgTable(
+  "meta_ads_anuncios_diario",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    adId: text("ad_id").notNull(),
+    adName: text("ad_name").notNull(),
+    adsetName: text("adset_name").notNull(),
+    campaignId: text("campaign_id").notNull(),
+    spend: numeric("spend", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    impressions: integer("impressions").notNull(),
+    reach: integer("reach").notNull(),
+    linkClicks: integer("link_clicks").notNull(),
+    clicks: integer("clicks").notNull(),
+    purchases: numeric("purchases", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    purchaseValue: numeric("purchase_value", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    results: numeric("results", { precision: 14, scale: 2, mode: "number" }).notNull(),
+    resultIndicator: text("result_indicator").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.clientId, t.date, t.adId] }),
+    check(
+      "meta_ads_anuncios_diario_no_negativo",
+      sql`${t.spend} >= 0 AND ${t.impressions} >= 0 AND ${t.reach} >= 0 AND ${t.linkClicks} >= 0 AND ${t.clicks} >= 0 AND ${t.purchases} >= 0 AND ${t.purchaseValue} >= 0 AND ${t.results} >= 0`,
+    ),
+    check("meta_ads_anuncios_diario_indicador", sql`length(${t.resultIndicator}) <= 200`),
+  ],
+).enableRLS();
+
+/**
+ * Días cubiertos por meta_ads_anuncios_diario para cada cliente (todos los días del rango se
+ * pidieron a Meta: un día sin filas = sin actividad). Sin fila = sin histórico diario.
+ */
+export const metaAdsAnunciosDiarioCobertura = pgTable(
+  "meta_ads_anuncios_diario_cobertura",
+  {
+    clientId: uuid("client_id")
+      .primaryKey()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    desde: date("desde").notNull(),
+    hasta: date("hasta").notNull(),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [check("meta_ads_anuncios_diario_cobertura_rango", sql`${t.desde} <= ${t.hasta}`)],
 ).enableRLS();
 
 // --- Reportes generados por IA ---

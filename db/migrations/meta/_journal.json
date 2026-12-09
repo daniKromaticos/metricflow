@@ -92,6 +92,48 @@
       "when": 1796063145468,
       "tag": "0012_tour_bienvenida",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796227358047,
+      "tag": "0013_anuncios_por_anuncio",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796229334610,
+      "tag": "0014_miniatura_grande",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1796231788151,
+      "tag": "0015_enlaces_anuncio",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796410194538,
+      "tag": "0016_anuncios_diario",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796415513701,
+      "tag": "0017_meta_credencial_cliente",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796417319081,
+      "tag": "0018_usuarios_varios_clientes",
+      "breakpoints": true
     }
   ]
 }

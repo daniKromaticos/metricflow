@@ -1,4 +1,13 @@
-import type { Kpi, FormatoValor, PuntoMensual, SerieMensual } from "@/lib/contracts";
+import { MAX_DIAS_SERIE_DIARIA } from "@/lib/contracts";
+import type {
+  Kpi,
+  FormatoValor,
+  PuntoMensual,
+  PuntoSerie,
+  SerieMensual,
+  SeriePeriodo,
+} from "@/lib/contracts";
+import { sumarDias } from "./periodos";
 
 /** variacion = (valor − anterior) / anterior; null si no hay anterior o es 0. */
 export function variacion(valor: number, anterior: number | null): number | null {
@@ -184,4 +193,75 @@ export function kpisSiHayDatos<T extends Record<string, Kpi>>(hayDatos: boolean,
   return Object.fromEntries(
     Object.entries(kpis).map(([clave, kpi]) => [clave, marcarSinDato(kpi)]),
   ) as T;
+}
+
+/** Días (inclusive) entre dos fechas "YYYY-MM-DD"; 0 si `hasta` < `desde`. */
+function diasEntre(desde: string, hasta: string): number {
+  if (hasta < desde) return 0;
+  return Math.round((Date.parse(hasta) - Date.parse(desde)) / 86_400_000) + 1;
+}
+
+/** ¿`fecha` ("YYYY-MM-DD") es el último día de su mes? */
+function esFinDeMes(fecha: string): boolean {
+  return sumarDias(fecha, 1).slice(0, 7) !== fecha.slice(0, 7);
+}
+
+/**
+ * Serie DENTRO del periodo `desde..hasta` (ambos incluidos). Pura y determinística.
+ * - Hasta MAX_DIAS_SERIE_DIARIA días: un punto por día (x = "YYYY-MM-DD"); un día sin filas
+ *   vale `valorDe([])`.
+ * - Más largo: un punto por mes (x = "YYYY-MM") con solo los días del periodo; `parcial` es el
+ *   último mes si `hasta` no es su último día.
+ * - Solo se pintan los días dentro de `cobertura` (el histórico sincronizado): los de antes de
+ *   su inicio o después de su final se omiten (no se pintan como 0 ni como una caída falsa).
+ *   En mensual, el mes en que empieza la cobertura a mitad se omite (estaría incompleto) y
+ *   `parcial` marca el último mes si el último día cubierto no es fin de mes.
+ */
+export function seriePeriodo<T extends { fecha: string }>(
+  clave: string,
+  etiqueta: string,
+  formato: FormatoValor,
+  items: readonly T[],
+  desde: string,
+  hasta: string,
+  cobertura: { desde: string; hasta: string },
+  valorDe: (delBloque: T[]) => number,
+): SeriePeriodo {
+  const recortaInicio = desde < cobertura.desde;
+  const inicio = recortaInicio ? cobertura.desde : desde;
+  const fin = hasta > cobertura.hasta ? cobertura.hasta : hasta;
+  const diario = diasEntre(desde, hasta) <= MAX_DIAS_SERIE_DIARIA;
+  const dentro = items.filter((i) => i.fecha >= inicio && i.fecha <= fin);
+  const puntos: PuntoSerie[] = [];
+  if (diario) {
+    const porDia = new Map<string, T[]>();
+    for (const i of dentro) {
+      const l = porDia.get(i.fecha);
+      if (l) l.push(i);
+      else porDia.set(i.fecha, [i]);
+    }
+    for (let d = inicio; d <= fin; d = sumarDias(d, 1)) {
+      puntos.push({ x: d, valor: valorDe(porDia.get(d) ?? []) });
+    }
+    return { clave, etiqueta, formato, granularidad: "dia", puntos };
+  }
+  const porMes = agruparPorMes(dentro);
+  const meses: string[] = [];
+  for (let d = inicio; d <= fin; d = sumarDias(d, 1)) {
+    const m = d.slice(0, 7);
+    if (meses[meses.length - 1] !== m) meses.push(m);
+  }
+  // Cobertura que empieza a mitad de mes: ese mes estaría incompleto.
+  if (recortaInicio && !inicio.endsWith("-01")) meses.shift();
+  for (const m of meses) puntos.push({ x: m, valor: valorDe(porMes.get(m) ?? []) });
+  const ultimo = meses[meses.length - 1];
+  const parcial = ultimo !== undefined && !esFinDeMes(fin) ? ultimo : undefined;
+  return {
+    clave,
+    etiqueta,
+    formato,
+    granularidad: "mes",
+    puntos,
+    ...(parcial ? { parcial } : {}),
+  };
 }

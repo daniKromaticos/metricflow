@@ -1,0 +1,1 @@
+ALTER TABLE "meta_ads_anuncios" ADD COLUMN "thumbnail_url_large" text;

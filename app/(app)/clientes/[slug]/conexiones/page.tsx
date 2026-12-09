@@ -97,12 +97,13 @@ async function ContenidoGa4({ params }: { params: Promise<{ slug: string }> }) {
 async function ContenidoMetaAds({ params }: { params: Promise<{ slug: string }> }) {
   await exigirAgencia();
   const { slug } = await params;
-  // Las dos consultas son independientes: se lanzan a la vez.
-  const [datos, respuesta] = await Promise.all([
-    obtenerConexionMetaAdsPorSlug(slug),
-    listarCuentasMetaAds(),
-  ]);
+  const datos = await obtenerConexionMetaAdsPorSlug(slug);
   if (!datos) notFound();
+  // Con token propio del cliente las cuentas de la agencia no se usan: se evita la llamada a Meta.
+  const conTokenCliente = datos.conexion?.credencial === "cliente";
+  const respuesta = conTokenCliente
+    ? { ok: true as const, cuentas: [] }
+    : await listarCuentasMetaAds();
 
   const cuentas = respuesta.ok ? respuesta.cuentas : null;
   const nombreCuenta = cuentas?.find((c) => c.id === datos.conexion?.cuentaId)?.nombre ?? null;
@@ -116,6 +117,7 @@ async function ContenidoMetaAds({ params }: { params: Promise<{ slug: string }> 
         diasGuardados={datos.conexion?.diasGuardados ?? 0}
         cuentas={cuentas}
         errorCuentas={respuesta.ok ? null : respuesta.mensaje}
+        credencial={datos.conexion?.credencial ?? "agencia"}
       />
     </TarjetaMetaAds>
   );

@@ -5,6 +5,10 @@ import {
   dataSources,
   metaAdsAlcance,
   metaAdsAlcanceCampana,
+  metaAdsAnuncios,
+  metaAdsAnunciosDiario,
+  metaAdsAnunciosDiarioCobertura,
+  metaAdsAnunciosPeriodo,
   metaAdsCampaigns,
   metaAdsDaily,
 } from "@/db/schema";
@@ -80,6 +84,37 @@ async function leerEnTransaccion(
     .where(eq(metaAdsAlcanceCampana.clientId, clientId))
     .orderBy(asc(metaAdsAlcanceCampana.campaignId), asc(metaAdsAlcanceCampana.tipo));
 
+  const anunciosPeriodo = await baseDeDatos
+    .select()
+    .from(metaAdsAnunciosPeriodo)
+    .where(eq(metaAdsAnunciosPeriodo.clientId, clientId))
+    .orderBy(asc(metaAdsAnunciosPeriodo.adId), asc(metaAdsAnunciosPeriodo.tipo));
+  const anuncios = await baseDeDatos
+    .select()
+    .from(metaAdsAnuncios)
+    .where(eq(metaAdsAnuncios.clientId, clientId))
+    .orderBy(asc(metaAdsAnuncios.adId));
+
+  // Sin cobertura (aún no se sincronizó con el diario por anuncio) = sin histórico: [] y null.
+  const [cobertura] = await baseDeDatos
+    .select()
+    .from(metaAdsAnunciosDiarioCobertura)
+    .where(eq(metaAdsAnunciosDiarioCobertura.clientId, clientId))
+    .limit(1);
+  const diario = cobertura
+    ? await baseDeDatos
+        .select()
+        .from(metaAdsAnunciosDiario)
+        .where(
+          and(
+            eq(metaAdsAnunciosDiario.clientId, clientId),
+            gte(metaAdsAnunciosDiario.date, cobertura.desde),
+            lte(metaAdsAnunciosDiario.date, cobertura.hasta),
+          ),
+        )
+        .orderBy(asc(metaAdsAnunciosDiario.date), asc(metaAdsAnunciosDiario.adId))
+    : [];
+
   const resultado = MetaAdsSnapshot.safeParse({
     cuentaId: origen.config.adAccountId,
     moneda: historico.currency,
@@ -125,6 +160,61 @@ async function leerEnTransaccion(
         ]),
       ).values(),
     ],
+    // Sin repetir (anuncio, rango): dos presets pueden compartir rango.
+    anunciosPorRango: [
+      ...new Map(
+        anunciosPeriodo.map((a) => [
+          `${a.adId}|${a.desde}|${a.hasta}`,
+          {
+            anuncioId: a.adId,
+            anuncio: a.adName,
+            conjunto: a.adsetName,
+            campanaId: a.campaignId,
+            desde: a.desde,
+            hasta: a.hasta,
+            gasto: a.spend,
+            impresiones: a.impressions,
+            alcance: a.reach,
+            clicsEnlace: a.linkClicks,
+            clics: a.clicks,
+            compras: a.purchases,
+            valorCompras: a.purchaseValue,
+            resultados: a.results,
+            tipoResultado: a.resultIndicator,
+          },
+        ]),
+      ).values(),
+    ],
+    anuncios: anuncios.map((a) => ({
+      anuncioId: a.adId,
+      nombre: a.name,
+      campanaId: a.campaignId,
+      estado: a.status,
+      miniatura: a.thumbnailUrl,
+      miniaturaGrande: a.thumbnailUrlLarge,
+      enlaces: {
+        instagram: a.instagramUrl,
+        facebook: a.facebookUrl,
+        vistaPrevia: a.previewUrl,
+      },
+    })),
+    anunciosDiario: diario.map((a) => ({
+      fecha: a.date,
+      anuncioId: a.adId,
+      anuncio: a.adName,
+      conjunto: a.adsetName,
+      campanaId: a.campaignId,
+      gasto: a.spend,
+      impresiones: a.impressions,
+      alcance: a.reach,
+      clicsEnlace: a.linkClicks,
+      clics: a.clicks,
+      compras: a.purchases,
+      valorCompras: a.purchaseValue,
+      resultados: a.results,
+      tipoResultado: a.resultIndicator,
+    })),
+    coberturaAnunciosDiario: cobertura ? { desde: cobertura.desde, hasta: cobertura.hasta } : null,
     obtenidoEn: historico.syncedAt.toISOString(),
   });
 
