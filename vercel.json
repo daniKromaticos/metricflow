@@ -7,12 +7,12 @@
   },
   "schedules": {
     "sync-diaria": {
-      "schedule": "30 9 * * *",
+      "schedule": "0 6 * * *",
       "timezone": "America/Caracas",
       "function": "api/sync-diaria"
     },
     "sync-repaso": {
-      "schedule": "30 11 * * *",
+      "schedule": "0 8 * * *",
       "timezone": "America/Caracas",
       "function": "api/sync-diaria"
     }
