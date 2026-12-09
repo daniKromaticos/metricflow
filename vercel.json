@@ -1,0 +1,20 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app/api/sync-diaria/route.ts": {
+      "experimentalTriggers": [{ "type": "schedule/v1beta" }]
+    }
+  },
+  "schedules": {
+    "sync-diaria": {
+      "schedule": "30 9 * * *",
+      "timezone": "America/Caracas",
+      "function": "api/sync-diaria"
+    },
+    "sync-repaso": {
+      "schedule": "30 11 * * *",
+      "timezone": "America/Caracas",
+      "function": "api/sync-diaria"
+    }
+  }
+}
