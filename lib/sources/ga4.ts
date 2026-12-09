@@ -25,6 +25,14 @@ const LIMITE_PAGINAS = 100;
 type ValorGoogle = { value?: string | null } | null | undefined;
 type FilaGoogle = { dimensionValues?: ValorGoogle[] | null; metricValues?: ValorGoogle[] | null };
 
+function hostDe(url: unknown): string | undefined {
+  try {
+    return url ? new URL(String(url)).host : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Traduce un error de las librerías de Google a un ErrorGa4 en español. */
 export function traducirErrorGoogle(error: unknown, propiedadId?: string): Error {
   if (error instanceof ErrorGa4) return error;
@@ -39,7 +47,13 @@ export function traducirErrorGoogle(error: unknown, propiedadId?: string): Error
     );
   }
   const e = error as
-    | { name?: string; code?: number | string; message?: string; response?: { status?: number } }
+    | {
+        name?: string;
+        code?: number | string;
+        message?: string;
+        response?: { status?: number };
+        config?: { url?: unknown };
+      }
     | undefined;
   const texto = String(e?.message ?? "");
   // gaxios usa strings ("403") y gRPC números: se compara siempre como número.
@@ -123,11 +137,29 @@ export function traducirErrorGoogle(error: unknown, propiedadId?: string): Error
       "credenciales",
     );
   }
+  // Host de la petición que falló (gaxios: config.url). Es fijo de Google, no lleva datos.
+  const origen = hostDe(e?.config?.url);
+  if (codigo === 404 || codigo === 5 || /NOT_FOUND/.test(texto)) {
+    if (origen === "iamcredentials.googleapis.com" || /Gaia id not found/i.test(texto)) {
+      return new ErrorGa4(
+        "Google no encuentra la cuenta de servicio de GCP_SERVICE_ACCOUNT_EMAIL. Revisa que el email " +
+          "en Vercel sea exactamente el de la cuenta (gcloud iam service-accounts list).",
+        "credenciales",
+      );
+    }
+    console.error("[ga4] no encontrado", { code: e?.code, origen });
+    return new ErrorGa4(
+      `Google respondió «no encontrado»${origen ? ` (${origen})` : ""}. Revisa ` +
+        `GCP_SERVICE_ACCOUNT_EMAIL y GCP_PROJECT_NUMBER en Vercel y el ID de la propiedad GA4${propiedad}.`,
+      "otro",
+    );
+  }
   // Sin clasificar: se registra lo mínimo para diagnosticar (nunca el mensaje, que puede traer datos).
   console.error("[ga4] error sin clasificar", {
     name: e?.name,
     code: e?.code,
     status: e?.response?.status,
+    origen,
   });
   return new ErrorGa4("Error inesperado al consultar Google Analytics.", "otro");
 }
