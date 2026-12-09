@@ -45,6 +45,30 @@ describe("crearAuthClientGoogle", () => {
     expect(GoogleAuth).not.toHaveBeenCalled();
   });
 
+  it("quita los espacios pegados en las variables (si no, la URL lleva %20 y Google da 404)", () => {
+    fromJSON.mockReturnValue({ cliente: "wif" });
+    crearAuthClientGoogle({
+      VERCEL: "1",
+      GCP_PROJECT_NUMBER: " 123456 ",
+      GCP_WORKLOAD_IDENTITY_POOL_ID: "vercel\n",
+      GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID: " vercel-oidc",
+      GCP_SERVICE_ACCOUNT_EMAIL: " ga4@proyecto.iam.gserviceaccount.com",
+    });
+    const opciones = fromJSON.mock.calls[0]![0];
+    expect(opciones.audience).toBe(
+      "//iam.googleapis.com/projects/123456/locations/global/workloadIdentityPools/vercel/providers/vercel-oidc",
+    );
+    expect(opciones.service_account_impersonation_url).toBe(
+      "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/ga4@proyecto.iam.gserviceaccount.com:generateAccessToken",
+    );
+  });
+
+  it("una variable con solo espacios cuenta como ausente", () => {
+    expect(() =>
+      crearAuthClientGoogle({ VERCEL: "1", ...gcp, GCP_SERVICE_ACCOUNT_EMAIL: "  " }),
+    ).toThrow(/GCP_SERVICE_ACCOUNT_EMAIL/);
+  });
+
   it("en Vercel falla con un mensaje claro si faltan variables", () => {
     expect(() => crearAuthClientGoogle({ VERCEL: "1", GCP_PROJECT_NUMBER: "123456" })).toThrow(
       /GCP_WORKLOAD_IDENTITY_POOL_ID.*GCP_SERVICE_ACCOUNT_EMAIL/,

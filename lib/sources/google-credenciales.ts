@@ -37,7 +37,9 @@ export function crearAuthClientGoogle(
     return new GoogleAuth({ scopes: [ALCANCE_GA4] }) as unknown as ClienteAuthGoogle;
   }
 
-  const faltan = VARIABLES_GCP.filter((clave) => !entorno[clave]);
+  // Sin espacios: un espacio pegado en el panel de Vercel acaba en la URL (%20) y Google da 404.
+  const valor = (clave: (typeof VARIABLES_GCP)[number]) => entorno[clave]?.trim() ?? "";
+  const faltan = VARIABLES_GCP.filter((clave) => !valor(clave));
   if (faltan.length > 0) {
     throw new ErrorGa4(
       `Falta configurar Google en Vercel: ${faltan.join(", ")}. ` +
@@ -46,10 +48,10 @@ export function crearAuthClientGoogle(
     );
   }
 
-  const proyecto = entorno.GCP_PROJECT_NUMBER;
-  const pool = entorno.GCP_WORKLOAD_IDENTITY_POOL_ID;
-  const proveedor = entorno.GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID;
-  const cuenta = entorno.GCP_SERVICE_ACCOUNT_EMAIL;
+  const proyecto = valor("GCP_PROJECT_NUMBER");
+  const pool = valor("GCP_WORKLOAD_IDENTITY_POOL_ID");
+  const proveedor = valor("GCP_WORKLOAD_IDENTITY_POOL_PROVIDER_ID");
+  const cuenta = valor("GCP_SERVICE_ACCOUNT_EMAIL");
 
   const cliente = ExternalAccountClient.fromJSON({
     type: "external_account",
