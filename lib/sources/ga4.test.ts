@@ -133,6 +133,40 @@ describe("obtenerDiario", () => {
 });
 
 describe("traducirErrorGoogle", () => {
+  it("sin token OIDC de Vercel: pide activar OIDC Federation", () => {
+    const e = traducirErrorGoogle(
+      new Error("The 'x-vercel-oidc-token' header is missing from the request."),
+    );
+    expect(e.message).toContain("OIDC Federation");
+    expect((e as ErrorGa4).codigo).toBe("credenciales");
+  });
+
+  it("rechazo de STS: muestra solo el código OAuth, no la descripción", () => {
+    const e = traducirErrorGoogle(
+      new Error(
+        "Error code unauthorized_client: The given credential is rejected by the attribute condition.",
+      ),
+    );
+    expect(e.message).toContain("(unauthorized_client)");
+    expect(e.message).not.toContain("attribute condition");
+    expect((e as ErrorGa4).codigo).toBe("credenciales");
+  });
+
+  it("sin clasificar: registra name/code/status, nunca el mensaje", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const e = traducirErrorGoogle(
+      Object.assign(new Error("token=abc123"), { code: "X", response: { status: 400 } }),
+    );
+    expect(e.message).toBe("Error inesperado al consultar Google Analytics.");
+    expect(log).toHaveBeenCalledWith("[ga4] error sin clasificar", {
+      name: "Error",
+      code: "X",
+      status: 400,
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("abc123");
+    log.mockRestore();
+  });
+
   it("permiso denegado nombra la propiedad", () => {
     const e = traducirErrorGoogle(Object.assign(new Error("PERMISSION_DENIED"), { code: 7 }), "42");
     expect(e.message).toBe(

@@ -38,7 +38,9 @@ export function traducirErrorGoogle(error: unknown, propiedadId?: string): Error
       "otro",
     );
   }
-  const e = error as { code?: number | string; message?: string } | undefined;
+  const e = error as
+    | { name?: string; code?: number | string; message?: string; response?: { status?: number } }
+    | undefined;
   const texto = String(e?.message ?? "");
   // gaxios usa strings ("403") y gRPC números: se compara siempre como número.
   const codigo = Number(e?.code);
@@ -51,6 +53,28 @@ export function traducirErrorGoogle(error: unknown, propiedadId?: string): Error
       "Falló la autenticación con Google (Workload Identity Federation o suplantación de la cuenta de servicio). " +
         "Revisa el pool y el proveedor de identidad, GCP_SERVICE_ACCOUNT_EMAIL y que la identidad tenga el rol " +
         "Service Account Token Creator sobre la cuenta de servicio.",
+      "credenciales",
+    );
+  }
+  // @vercel/oidc: sin cabecera x-vercel-oidc-token (OIDC Federation desactivado en el proyecto).
+  if (
+    /x-vercel-oidc-token|VercelOidcTokenError|OIDC token/i.test(texto) ||
+    e?.name === "VercelOidcTokenError"
+  ) {
+    return new ErrorGa4(
+      "Vercel no entregó el token OIDC a la función. Activa OIDC Federation (modo Team) en " +
+        "Settings → Security del proyecto en Vercel y vuelve a desplegar.",
+      "credenciales",
+    );
+  }
+  // Rechazo de STS al canjear el token de Vercel (google-auth-library: "Error code <código>: …").
+  // Solo se muestra el código OAuth, que es un identificador fijo y no lleva secretos.
+  const codigoOauth = /Error code ([a-z_]+)/i.exec(texto)?.[1];
+  if (codigoOauth) {
+    return new ErrorGa4(
+      `Google rechazó el token de Vercel (${codigoOauth}). Revisa el proveedor de Workload Identity ` +
+        "(emisor, audiencia y condición con el equipo y el proyecto de Vercel) y que OIDC Federation " +
+        "esté en modo Team.",
       "credenciales",
     );
   }
@@ -99,6 +123,12 @@ export function traducirErrorGoogle(error: unknown, propiedadId?: string): Error
       "credenciales",
     );
   }
+  // Sin clasificar: se registra lo mínimo para diagnosticar (nunca el mensaje, que puede traer datos).
+  console.error("[ga4] error sin clasificar", {
+    name: e?.name,
+    code: e?.code,
+    status: e?.response?.status,
+  });
   return new ErrorGa4("Error inesperado al consultar Google Analytics.", "otro");
 }
 
