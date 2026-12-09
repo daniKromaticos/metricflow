@@ -152,6 +152,28 @@ describe("traducirErrorGoogle", () => {
     expect((e as ErrorGa4).codigo).toBe("credenciales");
   });
 
+  it("404 en la suplantación: la cuenta de servicio no existe", () => {
+    const e = traducirErrorGoogle(
+      Object.assign(new Error("Not found"), {
+        code: 404,
+        config: {
+          url: "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/x:generateAccessToken",
+        },
+      }),
+    );
+    expect(e.message).toContain("GCP_SERVICE_ACCOUNT_EMAIL");
+    expect((e as ErrorGa4).codigo).toBe("credenciales");
+  });
+
+  it("404 de otro origen: nombra el host y la propiedad", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const e = traducirErrorGoogle(Object.assign(new Error("x"), { code: 404 }), "42");
+    expect(e.message).toContain("no encontrado");
+    expect(e.message).toContain("GA4 42");
+    expect(log).toHaveBeenCalledWith("[ga4] no encontrado", { code: 404, origen: undefined });
+    log.mockRestore();
+  });
+
   it("sin clasificar: registra name/code/status, nunca el mensaje", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const e = traducirErrorGoogle(
@@ -162,6 +184,7 @@ describe("traducirErrorGoogle", () => {
       name: "Error",
       code: "X",
       status: 400,
+      origen: undefined,
     });
     expect(JSON.stringify(log.mock.calls)).not.toContain("abc123");
     log.mockRestore();
