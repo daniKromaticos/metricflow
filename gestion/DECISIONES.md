@@ -258,3 +258,13 @@ Formato: `## AAAA-MM-DD · Título` → **Decisión**, **Por qué**, **Descartad
 **Por qué:** hay personas que llevan varias marcas (primer caso: Beco y La Internacional) y no deben ver los datos internos de la agencia.
 
 **Descartado:** darles rol equipo (verían todos los clientes, el gasto y Conexiones); una cuenta por cliente (el email es único y obliga a cambiar de sesión); una columna uuid[] en usuarios (sin claves foráneas ni cascada).
+
+## 2026-12-09 · Sincronización diaria programada con Vercel Schedules
+**Decisión:**
+- (a) Dos schedules estáticos en vercel.json, zona America/Caracas, sobre una función privada (`app/api/sync-diaria`, trigger `schedule/v1beta`): `sync-diaria` sincroniza todas las fuentes activas de GA4 y Meta Ads de clientes no archivados; `sync-repaso`, dos horas después, solo las que hoy no se sincronizaron bien.
+- (b) La lógica vive en lib/sources/sync-programada.ts y reutiliza sincronizarGa4/sincronizarMetaAds (incrementales, con lock por cliente): concurrencia 2 y un try/catch por fuente. No pasa por requireAgencia porque no hay usuario; nunca se expone como Server Action ni ruta pública.
+- (c) Hora de prueba 09:30 / 11:30; cuando se verifique pasa a 06:00 / 08:00 cambiando solo el cron (sin renombrar los schedules, que perderían su historial).
+
+**Por qué:** los datos deben estar frescos al empezar el día sin que nadie pulse "Sincronizar"; las funciones programadas no se reintentan, de ahí el repaso.
+
+**Descartado:** `crons` (legado) o un schedule de tipo `path` (ruta pública protegida con CRON_SECRET); node-cron o setInterval (no funcionan en serverless); Vercel Queues por fuente (aún no hace falta, sí si se acerca al límite de duración de la función).
